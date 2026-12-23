@@ -137,7 +137,15 @@ async def run_battery(
     portfolio_ids: list[str] | None = None,
     concurrency: int = 4,
 ) -> EvalRun:
-    """Execute every case; group results by dimension."""
+    """Execute every case; group results by dimension.
+
+    ``concurrency`` caps how many cases run at once and must be a positive
+    integer; anything else raises ``ValueError`` before any session is created
+    (a ``0`` would otherwise wait forever).
+    """
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or concurrency < 1:
+        raise ValueError(f"concurrency must be a positive integer, got {concurrency!r}")
+
     from bondfoundry_eval.dimensions import score_case
 
     run_id = str(ulid.ULID()).lower()

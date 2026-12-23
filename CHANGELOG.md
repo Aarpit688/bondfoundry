@@ -38,6 +38,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- Eval `run_battery` raises a clear `ValueError` for a `concurrency` that is not a positive integer, instead of hanging forever on `0` or failing with asyncio's own error on a negative value ([#245](https://github.com/esploro-group/bondfoundry/issues/245)).
 - Eval `load_battery` raises a clear `ValueError` naming the file for an empty battery, a missing `cases` list, or a duplicate case id ([#226](https://github.com/esploro-group/bondfoundry/issues/226)).
 - Tool allow-list (`AllowedToolSet.is_allowed`) matches exact tool names, or the bare name only under BondFoundry's own `mcp__bondfoundry__` prefix.
 - `verify_agent_chain` reports a missing database, table or hash as a failure, and opens the agent store read-only so it never creates a database file. A table without `prev_hash` / `row_hash` columns is reported as not hash-chained yet (`chained=False`, `status="not_chained"`) instead of as a failure. `bondfoundry-finos verify-chain` prints this as a separate line and exits zero for it; a missing agent store now fails when `--side` is given explicitly.
