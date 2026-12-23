@@ -280,6 +280,36 @@ class TestCashflowEngine:
         expected = Decimal("90") / Decimal("360")
         assert abs(yf - expected) < Decimal("0.0001")
 
+    # 2006 ISDA Definitions, 4.16(f) for 30/360 and 4.16(g) for 30E/360.
+    # ISDA examples: https://www.isda.org/2008/12/22/30-360-day-count-conventions/
+    @pytest.mark.parametrize(
+        ("start", "end", "days_30_360", "days_30e_360"),
+        [
+            # 4.16(f) keeps D2 = 31 because D1 < 30, 4.16(g) makes it 30
+            (date(2007, 1, 15), date(2007, 3, 31), 76, 75),
+            # ISDA examples spreadsheet, Comparison sheet, row 17
+            (date(2007, 2, 28), date(2007, 3, 31), 33, 32),
+            # 4.16(f) and (g): both 31sts become 30
+            (date(2007, 1, 31), date(2007, 3, 31), 60, 60),
+            # 4.16(f) and (g): D1 is 30, so D2 = 31 becomes 30
+            (date(2007, 3, 30), date(2007, 3, 31), 0, 0),
+            # ISDA examples spreadsheet, Comparison sheet, row 18
+            (date(2006, 8, 31), date(2007, 2, 28), 178, 178),
+        ],
+    )
+    def test_30_360_month_end_rules(
+        self, start: date, end: date, days_30_360: int, days_30e_360: int
+    ) -> None:
+        """Pin the month-end rules for 30/360 and 30E/360."""
+        engine = CashflowEngine()
+
+        for convention, days in (
+            (DayCountConvention.THIRTY_360, days_30_360),
+            (DayCountConvention.THIRTY_E_360, days_30e_360),
+        ):
+            assert engine._day_count(start, end, convention) == days
+            assert engine.year_fraction(start, end, convention) == Decimal(days) / Decimal(360)
+
 
 class TestBondPricingEngine:
     """Test BondPricingEngine."""

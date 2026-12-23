@@ -27,6 +27,8 @@ Notable changes to BondFoundry. The format follows
   500 positions per call, returning per-row analytics/errors and currency totals) backed by a
   shared `batch_risk` / `batch_risk_rows` helper in `bondfoundry.desk.analytics`
   ([#117](https://github.com/esploro-group/bondfoundry/issues/117)).
+- Added tests for the 30/360 and 30E/360 month-end day-count rules
+  ([#19](https://github.com/esploro-group/bondfoundry/issues/19)).
 
 ### Changed
 
