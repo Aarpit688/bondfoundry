@@ -27,6 +27,7 @@ Implementation notes:
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections import deque
@@ -115,6 +116,16 @@ class InMemoryLedgerStore:
                 self._entries.pop(key, None)
 
 
+def _validate_window_seconds(value: object) -> None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(f"window_seconds must be a finite number greater than zero, got {value!r}")
+
+
 @dataclass
 class SessionAggregateLedger:
     """Adapter the gate uses; wraps a ``LedgerStore`` with a default window.
@@ -122,10 +133,21 @@ class SessionAggregateLedger:
     The window defaults to 24 hours (86400 s) — long enough that a desk
     splitting a single trade can't outrun it within a session, short
     enough that the materiality bar resets daily.
+
+    ``window_seconds`` must be a finite number greater than zero; a zero or
+    negative window would make every window sum empty and silently switch off
+    split-trade aggregation. Raises ``ValueError`` on construction, or when the
+    attribute is reassigned, for a bool, a non-number, NaN, infinity, zero or a
+    negative value.
     """
 
     store: LedgerStore = field(default_factory=InMemoryLedgerStore)
     window_seconds: float = 86400.0
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "window_seconds":
+            _validate_window_seconds(value)
+        super().__setattr__(name, value)
 
     def contribute_and_check(
         self,

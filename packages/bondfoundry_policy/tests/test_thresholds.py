@@ -220,3 +220,39 @@ def test_contribute_and_check_rejects_negative_and_non_finite_notionals(
             threshold_usd=threshold,
         )
     assert ledger.peek(actor_id="a", portfolio_id="p") == Decimal("900000")
+
+
+@pytest.mark.parametrize(
+    "window",
+    [0, 0.0, -1, -60.5, True, False, "60", None, Decimal("60"), float("nan"), float("inf")],
+)
+def test_invalid_window_seconds_is_rejected(window: object) -> None:
+    with pytest.raises(ValueError, match="window_seconds"):
+        SessionAggregateLedger(store=InMemoryLedgerStore(), window_seconds=window)  # type: ignore[arg-type]
+
+
+def test_reassigning_window_seconds_to_zero_is_rejected() -> None:
+    ledger = SessionAggregateLedger(store=InMemoryLedgerStore(), window_seconds=60)
+    with pytest.raises(ValueError, match="window_seconds"):
+        ledger.window_seconds = 0
+    assert ledger.window_seconds == 60
+
+
+@pytest.mark.parametrize("window", [1, 60, 0.5, 86400.0])
+def test_valid_window_seconds_keeps_aggregating(window: float) -> None:
+    ledger = SessionAggregateLedger(store=InMemoryLedgerStore(), window_seconds=window)
+    assert ledger.window_seconds == window
+    ledger.contribute_and_check(
+        actor_id="alice",
+        portfolio_id="p1",
+        notional_usd=Decimal("600000"),
+        threshold_usd=Decimal("1000000"),
+    )
+    over, running = ledger.contribute_and_check(
+        actor_id="alice",
+        portfolio_id="p1",
+        notional_usd=Decimal("600000"),
+        threshold_usd=Decimal("1000000"),
+    )
+    assert over is True
+    assert running == Decimal("1200000")
