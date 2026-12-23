@@ -130,6 +130,52 @@ async def test_audit_sink_failure_does_not_break_delivery():
     assert delivered is not None
 
 
+async def test_register_duplicate_session_raises_and_preserves_peer():
+    router, _ = _router_with_audit()
+    router.register(session_id="a", tenant_id="t1")
+    b1 = router.register(session_id="b", tenant_id="t1")
+
+    with pytest.raises(A2AProtocolError, match="already registered"):
+        router.register(session_id="b", tenant_id="t1")
+
+    await router.send(sender_session_id="a", recipient_session_id="b", content={"x": 1})
+    received = await b1.receive_one(timeout=0.1)
+    assert received is not None
+    assert received.content == {"x": 1}
+
+
+async def test_register_duplicate_session_with_different_tenant_preserves_tenant():
+    router, _ = _router_with_audit()
+    router.register(session_id="a", tenant_id="t1")
+    router.register(session_id="c", tenant_id="t2")
+    b1 = router.register(session_id="b", tenant_id="t1")
+
+    with pytest.raises(A2AProtocolError, match="already registered"):
+        router.register(session_id="b", tenant_id="t2")
+
+    await router.send(sender_session_id="a", recipient_session_id="b", content={"x": 2})
+    received = await b1.receive_one(timeout=0.1)
+    assert received is not None
+    assert received.content == {"x": 2}
+
+    with pytest.raises(PermissionError, match="cross-tenant"):
+        await router.send(sender_session_id="c", recipient_session_id="b", content={"x": 3})
+
+
+async def test_unregister_then_register_replaces_peer():
+    router, _ = _router_with_audit()
+    router.register(session_id="a", tenant_id="t2")
+    b1 = router.register(session_id="b", tenant_id="t1")
+    router.unregister("b")
+    b2 = router.register(session_id="b", tenant_id="t2")
+
+    assert b2 is not b1
+    await router.send(sender_session_id="a", recipient_session_id="b", content={"ok": True})
+    received = await b2.receive_one(timeout=0.1)
+    assert received is not None
+    assert received.content == {"ok": True}
+
+
 @pytest.mark.parametrize("bad_value", [0, -1, True])
 def test_invalid_max_pending_rejected(bad_value):
     with pytest.raises(ValueError, match="max_pending must be a positive integer"):

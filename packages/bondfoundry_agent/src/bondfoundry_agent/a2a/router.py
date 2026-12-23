@@ -51,6 +51,13 @@ class A2ARouter:
     # ---- registry --------------------------------------------------
 
     def register(self, *, session_id: str, tenant_id: str, max_pending: int = 128) -> A2APeer:
+        """Register a peer for ``session_id`` under ``tenant_id``.
+
+        Raises ``A2AProtocolError`` if ``session_id`` is already registered;
+        call ``unregister`` first to replace an existing session.
+        """
+        if session_id in self._peers:
+            raise A2AProtocolError(f"session {session_id!r} is already registered")
         peer = A2APeer(session_id=session_id, max_pending=max_pending)
         self._peers[session_id] = peer
         self._sessions[session_id] = RouterSession(session_id=session_id, tenant_id=tenant_id)

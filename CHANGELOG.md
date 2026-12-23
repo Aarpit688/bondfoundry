@@ -38,6 +38,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- `A2ARouter.register` raises `A2AProtocolError` when `session_id` is already registered instead of silently replacing the peer queue and tenant; callers must `unregister` first ([#244](https://github.com/esploro-group/bondfoundry/issues/244)).
 - Desk `verify_audit_chain` now fails verification with a clear reason when an audit row id is missing or not an integer, instead of sorting string ids as text or raising a bare error ([#243](https://github.com/esploro-group/bondfoundry/issues/243)).
 - Eval `run_battery` raises a clear `ValueError` for a `concurrency` that is not a positive integer, instead of hanging forever on `0` or failing with asyncio's own error on a negative value ([#245](https://github.com/esploro-group/bondfoundry/issues/245)).
 - `SessionAggregateLedger` now raises `ValueError` when `window_seconds` is zero, negative,
