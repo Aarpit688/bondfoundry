@@ -745,7 +745,7 @@ class MockCurveProvider(BaseCurveProvider):
             rate = self.base_rate + self.slope * tenor
 
             # Add small term premium for longer maturities
-            if tenor > Decimal("10"):
+            if self.slope != 0 and tenor > Decimal("10"):
                 rate += Decimal("0.001") * (tenor - Decimal("10"))
 
             maturity_date = curve_date + timedelta(days=int(float(tenor) * 365))

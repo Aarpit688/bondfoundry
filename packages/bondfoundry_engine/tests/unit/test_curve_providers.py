@@ -123,6 +123,15 @@ class TestMockCurveProvider:
         assert default_provider.tenors == MockCurveProvider.DEFAULT_TENORS
         assert default_provider.tenors is not MockCurveProvider.DEFAULT_TENORS
 
+    @pytest.mark.asyncio
+    async def test_zero_slope_curve_is_flat_at_every_tenor(self):
+        provider = MockCurveProvider(base_rate=Decimal("0.03"), slope=Decimal("0"))
+
+        curve = await provider.get_curve(date(2025, 1, 2), "USD")
+
+        assert curve is not None
+        assert [p.rate for p in curve.points] == [Decimal("0.03")] * len(curve.points)
+
 
 class TestStaticCSVCurveProvider:
     """Test StaticCSVCurveProvider."""
