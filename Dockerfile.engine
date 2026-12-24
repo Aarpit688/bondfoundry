@@ -26,8 +26,15 @@ RUN uv sync --frozen --no-dev --extra quantlib \
       --package bondfoundry-notifications \
       --package bondfoundry-fix
 
+# Same UID/GID as the Kubernetes manifests. Nothing in the image needs to be
+# writable at run time except /tmp.
+RUN groupadd --gid 1000 bondfoundry \
+ && useradd --uid 1000 --gid 1000 --home-dir /app --no-create-home bondfoundry
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000 8001 6000 9876
+
+USER 1000:1000
 
 CMD ["bondfoundry-engine"]

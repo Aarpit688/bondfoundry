@@ -346,6 +346,9 @@ jobs:
       - name: Build Docker images
         run: docker compose build
 
+      - name: Start the images as non-root with a read-only root filesystem
+        run: bash scripts/smoke/images.sh
+
       - name: Smoke
         run: |
           docker compose up -d

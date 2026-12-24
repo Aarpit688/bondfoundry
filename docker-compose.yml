@@ -124,7 +124,7 @@ services:
       - "127.0.0.1:9000:9000"
     volumes:
       - ./config:/app/config:ro
-      - ./data:/app/data
+      - agentdata:/app/data
 
   web:
     build:
@@ -134,7 +134,7 @@ services:
     depends_on:
       - agent
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:5173:8080"
 
   jaeger:
     image: jaegertracing/all-in-one:1.62
@@ -182,3 +182,4 @@ services:
 
 volumes:
   pgdata: {}
+  agentdata: {}

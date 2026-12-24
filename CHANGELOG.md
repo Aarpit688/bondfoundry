@@ -32,6 +32,12 @@ Notable changes to BondFoundry. The format follows
 
 ### Changed
 
+- The engine, worker and agent images run as UID/GID 1000 and the web image as unprivileged
+  nginx, now on port 8080 instead of 80. They also start under an arbitrary UID in group 0 and with a
+  read-only root filesystem (`/tmp` as tmpfs). In `docker-compose.yml` the agent's session
+  database moves from `./data` to the `agentdata` volume; see
+  [`deploy/README.md`](deploy/README.md#container-user-and-writable-paths) to keep existing sessions
+  ([#67](https://github.com/esploro-group/bondfoundry/issues/67)).
 - US corporate and municipal bonds now settle T+1, as they have since 28 May 2024
   (SEC Rule 15c6-1 as amended; MSRB Rule G-15), instead of T+2 from the `USD-CORP`
   and `USD-MUNI` sector overrides. This changes numbers: priced without an explicit

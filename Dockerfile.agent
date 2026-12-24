@@ -19,8 +19,19 @@ COPY config ./config
 
 RUN uv sync --frozen --no-dev --package bondfoundry-agent
 
+# Same UID/GID as the Kubernetes manifests. /app/data holds the session database
+# and is the only writable path besides /tmp; group 0 can write to it too, so the
+# image also runs under an arbitrary UID (OpenShift).
+RUN groupadd --gid 1000 bondfoundry \
+ && useradd --uid 1000 --gid 1000 --home-dir /app --no-create-home bondfoundry \
+ && mkdir /app/data \
+ && chown 1000:0 /app/data \
+ && chmod g=u /app/data
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 9000
+
+USER 1000:1000
 
 CMD ["bondfoundry-agent"]

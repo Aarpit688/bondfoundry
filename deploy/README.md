@@ -25,6 +25,27 @@ Replace `engine` with `agent`, `web`, or `mcp` to verify another component. Fork
 under the fork owner's lowercase GHCR namespace when `workflow_dispatch` is run, so fork
 testing does not publish to `esploro-group`.
 
+## Container user and writable paths
+
+The `engine`, `agent` and `web` images do not run as root and work with a read-only root filesystem:
+
+| Image | Default user | Port | Writable paths |
+|---|---|---|---|
+| `engine` (also the worker) | 1000:1000 | 8000, 8001, 6000, 9876 | `/tmp` |
+| `agent` | 1000:1000 | 9000 | `/tmp`, `/app/data` (session database) |
+| `web` | 101:101 | 8080 | `/tmp` |
+
+They also run under an arbitrary UID in group 0, as on OpenShift.
+`bash scripts/smoke/images.sh` starts each one both ways and checks that they answer.
+
+`docker compose` keeps the agent's session database in the `agentdata` volume. To carry over
+a `./data/agent.db` from an earlier checkout, run this before `docker compose up`:
+
+```bash
+docker compose run --rm --no-deps --user 0 -v "$PWD/data:/old:ro" agent \
+  sh -c 'cp /old/agent.db /app/data/ && chown 1000:0 /app/data/agent.db'
+```
+
 ## Kubernetes
 
 ### Prerequisites
