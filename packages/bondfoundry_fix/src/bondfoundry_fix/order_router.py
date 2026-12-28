@@ -20,9 +20,17 @@ Anything else (transport failure, HTTP error, protocol error, a result
 of unknown shape) rejects the order. The router never reports an order
 as accepted unless the server said so in a shape it recognises.
 
+A pending order is queued on the agent service (``POST /approvals``,
+with the signed envelope and the ``create_trade`` arguments), the same
+queue agent-proposed approvals sit in, under the ``approval_id`` the
+engine put in the envelope. If it cannot be queued the order is
+rejected: nobody could ever approve it.
+
 Approval resolution goes to the agent service's
 ``POST /approvals/{id}/resolve`` endpoint, which owns the approval queue
 and replays the original tool call as the approving human.
+``GET /approvals/{id}`` reports how an approval was decided, which the
+acceptor polls to send the order's final ``ExecutionReport``.
 """
 
 from __future__ import annotations
@@ -69,6 +77,8 @@ class RouterDecision:
     # Allow / RequireHumanApproval / RequireDualHumanApproval / Deny, or
     # None when the server was not reached or its answer was not understood.
     decision: str | None = None
+    # The agent-queue id of a pending order (also in the signed envelope).
+    approval_id: str | None = None
 
 
 def _reject(reason: str, *, decision: str | None = None, raw: Any = None) -> RouterDecision:
@@ -132,12 +142,14 @@ def decision_from_tool_payload(payload: dict[str, Any]) -> RouterDecision:
         if not isinstance(payload.get("sig"), str):
             return _reject("approval envelope is not signed", raw=payload)
         dual = payload.get("requires_two_approvers") is True
+        approval_id = payload.get("approval_id")
         return RouterDecision(
             accepted=True,
             pending=True,
             approval_envelope=payload,
             raw_response=payload,
             decision=_APPROVAL_DECISIONS[dual],
+            approval_id=approval_id if isinstance(approval_id, str) and approval_id else None,
         )
     trade_id = payload.get("id")
     if trade_id is not None and not isinstance(trade_id, bool):
@@ -256,7 +268,73 @@ class OrderRouter:
         payload = _result_payload(result)
         if payload is None:
             return _reject("unrecognised create_trade result", raw=result.model_dump(mode="json"))
-        return decision_from_tool_payload(payload)
+        decision = decision_from_tool_payload(payload)
+        if decision.pending:
+            return await self._queue_approval(decision, args, headers=headers)
+        return decision
+
+    async def _queue_approval(
+        self, decision: RouterDecision, args: dict[str, Any], *, headers: dict[str, str]
+    ) -> RouterDecision:
+        """Put a held order in the agent service's approval queue.
+
+        Fails closed: an order that is not in the queue can never be
+        approved, so it is rejected rather than left PendingNew forever.
+        """
+        envelope = decision.approval_envelope or {}
+        if decision.approval_id is None:
+            return _reject("approval envelope has no approval_id", raw=envelope)
+        try:
+            async with self._client_factory(headers) as http:
+                response = await http.post(
+                    f"{self._approvals_url}/approvals",
+                    json={"envelope": envelope, "tool_args": args},
+                )
+        except httpx.HTTPError as exc:
+            return _reject(f"approval queue unavailable: {_error_text(exc)}"[:500], raw=envelope)
+        if response.status_code != 201:
+            return _reject(
+                f"approval queue refused the order: HTTP {response.status_code}: "
+                f"{response.text[:200]}",
+                raw=envelope,
+            )
+        return decision
+
+    async def approval_status(
+        self, *, approval_id: str, actor_id: str, tenant_id: str
+    ) -> RouterDecision:
+        """How the agent service has decided ``approval_id`` so far.
+
+        Returns a pending decision while the approval waits for a human (or
+        a second human), and the final outcome once it is resolved or has
+        expired. Raises :class:`httpx.HTTPError` (or ``ValueError`` on a
+        non-JSON body) when the agent service can't be asked, so a caller
+        polling it can try again.
+        """
+        headers = {"X-Actor-Id": actor_id, "X-Tenant-Id": tenant_id}
+        async with self._client_factory(headers) as http:
+            response = await http.get(f"{self._approvals_url}/approvals/{approval_id}")
+        if response.status_code == 404:
+            return _reject("approval is not in the approval queue")
+        response.raise_for_status()
+        body = response.json()
+        if not isinstance(body, dict):
+            raise ValueError("approval status is not a JSON object")
+        state = body.get("state")
+        if state in ("PENDING", "AWAIT_SECOND"):
+            dual = body.get("requires_two_approvers") is True
+            return RouterDecision(
+                accepted=True,
+                pending=True,
+                raw_response=body,
+                decision=_APPROVAL_DECISIONS[dual],
+                approval_id=approval_id,
+            )
+        if state == "EXPIRED":
+            return _reject("approval expired", decision="Deny", raw=body)
+        if state == "RESOLVED" and body.get("action") == "rejected":
+            return _reject("approval rejected", decision="Deny", raw=body)
+        return _outcome_of_rerun(body)
 
     async def resolve_approval(
         self,
@@ -302,21 +380,26 @@ class OrderRouter:
             )
         if state == "RESOLVED" and body.get("action") == "rejected":
             return _reject("approval rejected", decision="Deny", raw=body)
-        result = body.get("result")
-        if state == "RESOLVED" and isinstance(result, dict):
-            outcome = decision_from_tool_payload(result)
-            if outcome.accepted and not outcome.pending:
-                return RouterDecision(
-                    accepted=True,
-                    pending=False,
-                    booked_trade_id=outcome.booked_trade_id,
-                    raw_response=body,
-                    decision="Allow",
-                )
-            text = result.get("text")
-            reason = text if isinstance(text, str) else "approved replay did not book the trade"
-            return _reject(reason, raw=body)
-        return _reject("unrecognised approval resolution response", raw=body)
+        return _outcome_of_rerun(body)
+
+
+def _outcome_of_rerun(body: dict[str, Any]) -> RouterDecision:
+    """Map the result of an approved approval's ``create_trade`` rerun."""
+    result = body.get("result")
+    if body.get("state") == "RESOLVED" and isinstance(result, dict):
+        outcome = decision_from_tool_payload(result)
+        if outcome.accepted and not outcome.pending:
+            return RouterDecision(
+                accepted=True,
+                pending=False,
+                booked_trade_id=outcome.booked_trade_id,
+                raw_response=body,
+                decision="Allow",
+            )
+        text = result.get("text")
+        reason = text if isinstance(text, str) else "approved rerun did not book the trade"
+        return _reject(reason, raw=body)
+    return _reject("unrecognised approval resolution response", raw=body)
 
 
 __all__ = ["DEFAULT_APPROVALS_URL", "DEFAULT_MCP_URL", "OrderRouter", "RouterDecision"]

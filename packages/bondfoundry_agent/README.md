@@ -80,6 +80,8 @@ curl -N http://localhost:9000/chat/stream?session_id=$SID
 | `POST /chat` | Single-turn chat completion through the Claude Agent SDK loop. |
 | `POST /chat/stream` | Server-Sent Events stream of model text + tool calls + approval envelopes. |
 | `POST /approvals/{id}/resolve` | Humans approve/reject pending HITL envelopes. |
+| `POST /approvals` | Queue an engine-signed envelope held for a gateway (the FIX acceptor). |
+| `GET /approvals/{id}` | One approval's state and, once approved, the booked result. |
 | `GET /auth/*` | Identity introspection and OIDC flows. |
 | `GET /tenants`, `GET /portfolios` | Read proxies into the engine. |
 | `GET /policy`, `GET /audit` | Policy + audit chain introspection. |

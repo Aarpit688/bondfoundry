@@ -71,8 +71,8 @@ The router calls `create_trade` over MCP streamable HTTP at
 `initialize` handshake, then a JSON-RPC `tools/call`. It sends the
 session's identity in the `X-Actor-Id` and `X-Tenant-Id` headers, the
 only identity the server reads. Approvals are resolved on the agent
-service (`POST /approvals/{id}/resolve` under
-`BONDFOUNDRY_FIX_APPROVALS_URL`, default `http://localhost:9000`).
+service under `BONDFOUNDRY_FIX_APPROVALS_URL` (default
+`http://localhost:9000`).
 
 The router fails closed: if the server can't be reached, returns an HTTP
 or protocol error, or answers in a shape the router doesn't recognise,
@@ -84,16 +84,32 @@ books the trade.
 
 For an order above materiality:
 
-1. Gateway answers with `ExecutionReport (ExecType=A, OrdStatus=PendingNew)`
-   and embeds the `approval_id` in `Text (58)`.
-2. The approval shows up in the operator workspace alongside agent-proposed approvals.
-3. When the approval resolves, the gateway emits the second
-   `ExecutionReport` — `OrdStatus=Filled` or `OrdStatus=Rejected`.
+1. The engine holds the order and returns a signed approval envelope
+   carrying an `approval_id` (also recorded on the `APPROVAL_REQUESTED`
+   audit row).
+2. The gateway queues it on the agent service (`POST /approvals` with the
+   envelope and the `create_trade` arguments). The agent service checks
+   the envelope's signature and that the arguments match the notional and
+   portfolio the engine gated, so the approval shows up in the same queue
+   as agent-proposed approvals (`GET /approvals`). If the order cannot be
+   queued, the gateway rejects it.
+3. Gateway answers with `ExecutionReport (ExecType=A, OrdStatus=PendingNew)`
+   and embeds the `approval_id` in `Text (58)`, for example
+   `PendingNew approval_id=0f3c...`.
+4. A human approves or rejects on `POST /approvals/{id}/resolve`. On
+   approve the agent service reruns `create_trade` as that human (dual
+   approval waits for a second, different approver).
+5. The gateway polls `GET /approvals/{id}` every
+   `BONDFOUNDRY_FIX_APPROVAL_POLL_INTERVAL` seconds (default 2) and sends
+   the second `ExecutionReport` with the same `OrderID (37)`:
+   `OrdStatus=Filled` with `booked trade_id=<id>` in `Text (58)` once the
+   trade is booked, or `OrdStatus=Rejected` with `approval rejected`,
+   `approval expired` or the engine's reason.
 
-Steps 2 and 3 are not wired up yet. The engine returns a signed
-approval envelope without an `approval_id`, and FIX orders are not
-added to the agent's approval queue, so the second `ExecutionReport`
-is never sent.
+The second report goes to the FIX connection that sent the order. If
+that connection closes first, the approval stays in the queue and can
+still be decided, but the report is not sent again on a new connection;
+the gateway logs the order's `approval_id` when the session closes.
 
 The HITL flowback uses the same hash-chained audit trail as agent
 flows; an evidence-pack covering both surfaces them under a unified

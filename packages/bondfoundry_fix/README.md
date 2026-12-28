@@ -81,7 +81,7 @@ print(order.isin, order.side, order.quantity, order.price)
 - **Bring OMS order flow into the same governance gate as AI agents** — one audit log, one HITL queue, one policy file.
 - **Mid-market FIX adoption** — `simplefix`-based, pure-Python, no QuickFIX C++ build pain.
 - **Per-session tenant/portfolio scope** — orders carry the FIX session's binding from logon to fill.
-- **HITL-aware `ExecutionReport`** — above-materiality orders return `PendingNew (A)`; OMS polls or holds until human approval lands.
+- **HITL-aware `ExecutionReport`** — above-materiality orders return `PendingNew (A)` with the `approval_id` in `Text (58)` and join the agent service's approval queue; when a human approves or rejects, the acceptor sends the final `ExecutionReport` (`Filled` or `Rejected`) on the same connection.
 
 ## Messages covered
 
@@ -117,7 +117,8 @@ from bondfoundry_fix import (
 | Variable | Purpose |
 |---|---|
 | `BONDFOUNDRY_MCP_URL` | Governed engine MCP endpoint (streamable HTTP). Default `http://localhost:8001/mcp`. |
-| `BONDFOUNDRY_FIX_APPROVALS_URL` | Agent service base URL that serves `/approvals/*`, used to resolve approvals. Default `http://localhost:9000`. |
+| `BONDFOUNDRY_FIX_APPROVALS_URL` | Agent service base URL that serves `/approvals/*`: held orders are queued there and their outcome is read back from there. Default `http://localhost:9000`. |
+| `BONDFOUNDRY_FIX_APPROVAL_POLL_INTERVAL` | Seconds between checks on a held order's approval. Default `2`. |
 | `BONDFOUNDRY_FIX_SESSIONS` | YAML file with session → tenant/portfolio mappings. |
 
 ## Where it fits

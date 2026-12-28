@@ -570,6 +570,8 @@ name = "bondfoundry-fix"
 version = "0.3.0"
 source = { editable = "packages/bondfoundry_fix" }
 dependencies = [
+    { name = "anyio", version = "4.14.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.15'" },
+    { name = "anyio", version = "4.16.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.15'" },
     { name = "click" },
     { name = "httpx" },
     { name = "mcp" },
@@ -585,6 +587,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.5" },
     { name = "click", specifier = ">=8.1" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "mcp", specifier = ">=1.25,<2" },

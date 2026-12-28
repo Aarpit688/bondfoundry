@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS pending_approvals (
   resolved_action          TEXT,                 -- 'approved' | 'rejected'
   rationale                TEXT,
   created_at               TEXT NOT NULL DEFAULT (datetime('now')),
-  resolved_at              TEXT
+  resolved_at              TEXT,
+  result_json              TEXT                  -- the rerun tool result, once approved
 );
 CREATE INDEX IF NOT EXISTS idx_pending_session ON pending_approvals(session_id, state);

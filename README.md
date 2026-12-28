@@ -277,7 +277,7 @@ BondFoundry is alpha software. What that means today:
 | Desk MCP server, CLI, integrations | Works; tested in CI, including a real stdio session |
 | Governed MCP server, agent, web workspace | Works with the demo book; chat needs an Anthropic key |
 | QuantLib pricing | Optional cross-check for vanilla fixed-rate bonds |
-| FIX acceptor to engine | Orders are booked through the governed `create_trade` tool over MCP, and anything the router cannot confirm is rejected. Tested against the governed server in-process. Above-materiality FIX orders are not yet added to the agent's approval queue, so they cannot be approved from the workspace. |
+| FIX acceptor to engine | Orders are booked through the governed `create_trade` tool over MCP, and anything the router cannot confirm is rejected. Above-materiality orders get `PendingNew`, join the agent's approval queue and get their final `ExecutionReport` once a human decides. Tested against the governed server and agent service in-process. The final report goes only to the FIX connection that sent the order. |
 | Bloomberg / Refinitiv curves, Slack / Teams | Code present; not verified against live services |
 | PyPI packages | `bondfoundry` and `bondfoundry-finos` 0.3.0 are on PyPI but do not install, because the packages they depend on were never uploaded ([#4](https://github.com/esploro-group/bondfoundry/issues/4)). Install from a clone with `uv sync`. |
 | Container images | Build them locally (`make demo` or `docker build -f Dockerfile.mcp .`). The GHCR images are not public yet ([#5](https://github.com/esploro-group/bondfoundry/issues/5)). |

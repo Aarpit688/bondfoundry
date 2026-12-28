@@ -178,7 +178,11 @@ def _persist_pending_approval(
     reason = pv.get("reason", "UNKNOWN")
     op = envelope.get("op", {})
     portfolio_id = op.get("portfolio_id")
-    approval_id = str(ulid.ULID())
+    # Reuse the id the engine put in the signed envelope (and on its
+    # APPROVAL_REQUESTED audit row) so the queue and the audit trail agree.
+    approval_id = envelope.get("approval_id")
+    if not isinstance(approval_id, str) or PendingApprovalRepo.get(cx, approval_id) is not None:
+        approval_id = str(ulid.ULID())
     PendingApprovalRepo.create(
         cx,
         approval_id=approval_id,

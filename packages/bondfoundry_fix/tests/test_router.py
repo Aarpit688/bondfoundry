@@ -8,8 +8,7 @@ runs the real agent FastAPI app. Nothing mocks the HTTP layer.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -19,10 +18,7 @@ import pytest
 from bondfoundry_fix.fields import ParsedNewOrder
 from bondfoundry_fix.order_router import OrderRouter, _fix_date_to_iso, decision_from_tool_payload
 from bondfoundry_fix.session_mapping import FixSession
-from mcp.client.streamable_http import streamable_http_client
 from mcp.server.fastmcp import FastMCP
-
-from mcp import ClientSession
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ENGINE_BASE = "http://engine.test"
@@ -86,9 +82,9 @@ async def test_router_books_trade_through_governed_server(governed_engine) -> No
     assert {e.actor_id for e in governed_engine.audit} == {"engine:fix:oms01"}
 
 
-async def test_router_returns_pending_above_materiality(governed_engine) -> None:
+async def test_router_returns_pending_above_materiality(governed_engine, agent) -> None:
     # 2,000,000 face at 99.5 is ~1.99m notional, over the 1m materiality bar.
-    decision = await _router(governed_engine).route_new_order(
+    decision = await _approval_router(governed_engine, agent).route_new_order(
         _order(qty="2000000"), session=_session()
     )
 
@@ -102,7 +98,39 @@ async def test_router_returns_pending_above_materiality(governed_engine) -> None
     assert envelope["sig"].startswith("v1:")
     assert envelope["op"]["tool"] == "create_trade"
     assert envelope["policy_violation"]["reason"] == "MATERIALITY_OVER_THRESHOLD"
+    # The engine names the approval in the signed envelope and on its audit row.
+    assert decision.approval_id and envelope["approval_id"] == decision.approval_id
+    (requested,) = governed_engine.audit
+    assert requested.approval_id == decision.approval_id
     assert governed_engine.rows == []  # nothing booked
+
+    # The order sits in the agent's approval queue under that id.
+    async with agent.client_factory(governed_engine)(_FIX_HEADERS) as http:
+        listed = (await http.get(f"{AGENT_BASE}/approvals")).json()["items"]
+    (queued,) = listed
+    assert queued["id"] == decision.approval_id
+    assert queued["tool"] == "create_trade"
+    assert queued["portfolio_id"] == "demo:treasury"
+    assert queued["reason"] == "MATERIALITY_OVER_THRESHOLD"
+    assert queued["tool_args"]["quantity"] == "2000000"
+
+
+async def test_router_rejects_order_it_cannot_queue(governed_engine) -> None:
+    """No approval service: the held order is rejected, not left PendingNew."""
+    router = OrderRouter(
+        mcp_url=f"{ENGINE_BASE}/mcp",
+        approvals_url="http://127.0.0.1:1",
+        http_client_factory=lambda headers: httpx.AsyncClient(
+            mounts={ENGINE_BASE: httpx.ASGITransport(app=governed_engine.app)},
+            headers=headers,
+            timeout=10.0,
+        ),
+    )
+    decision = await router.route_new_order(_order(qty="2000000"), session=_session())
+    assert decision.accepted is False
+    assert decision.pending is False
+    assert "approval queue unavailable" in (decision.reject_reason or "")
+    assert governed_engine.rows == []
 
 
 async def test_router_rejects_policy_deny(governed_engine) -> None:
@@ -265,104 +293,16 @@ def test_decision_from_tool_payload(payload: dict[str, Any], expected: str | Non
 # ---------------------------------------------------------------------------
 
 
-async def _call_governed(
-    engine: Any, tool: str, args: dict[str, Any], actor_id: str, tenant_id: str
-) -> dict[str, Any]:
-    """What the agent's ``mcp_client.call_tool`` does, over the in-process engine."""
-    headers = {"X-Actor-Id": actor_id, "X-Tenant-Id": tenant_id}
-    async with (
-        engine.client_factory()(headers) as http,
-        streamable_http_client(f"{ENGINE_BASE}/mcp", http_client=http) as (read, write, _),
-        ClientSession(read, write) as session,
-    ):
-        await session.initialize()
-        result = await session.call_tool(tool, args)
-    if isinstance(result.structuredContent, dict):
-        return result.structuredContent
-    return {"text": "\n".join(getattr(c, "text", "") for c in result.content)}
-
-
-@dataclass
-class AgentService:
-    app: Any
-    seed: Callable[[str, dict[str, Any], dict[str, Any]], None]
-
-
-@pytest.fixture
-async def agent(
-    governed_engine: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[AgentService]:
-    pytest.importorskip("bondfoundry_agent.main")
-    from bondfoundry_agent import mcp_client
-    from bondfoundry_agent.config import AgentSettings
-    from bondfoundry_agent.main import create_app
-    from bondfoundry_agent.store import db as agent_db
-    from bondfoundry_agent.store.repos import PendingApprovalRepo, SessionRepo
-
-    async def call_tool(
-        url: str, tool_name: str, args: dict[str, Any], actor_id: str, tenant_id: str
-    ) -> dict[str, Any]:
-        return await _call_governed(governed_engine, tool_name, args, actor_id, tenant_id)
-
-    monkeypatch.setattr(mcp_client, "call_tool", call_tool)
-    monkeypatch.delenv("BONDFOUNDRY_AUTH_BACKEND", raising=False)
-    settings = AgentSettings(
-        _env_file=None,
-        db_path=tmp_path / "agent.db",
-        policy_file=REPO_ROOT / "config" / "policy.yaml",
-        environment="dev",
-    )
-    app = create_app(settings)
-
-    def seed(approval_id: str, envelope: dict[str, Any], tool_args: dict[str, Any]) -> None:
-        cx = agent_db.connect(settings.db_path)
-        try:
-            with agent_db.tx(cx):
-                if SessionRepo.get(cx, "sess-fix") is None:
-                    SessionRepo.create(
-                        cx,
-                        "sess-fix",
-                        "human:alice",
-                        "llm:sess-fix",
-                        "demo",
-                        ["demo:treasury"],
-                        "test",
-                    )
-                PendingApprovalRepo.create(
-                    cx,
-                    approval_id=approval_id,
-                    session_id="sess-fix",
-                    tool="create_trade",
-                    portfolio_id="demo:treasury",
-                    reason=envelope["policy_violation"]["reason"],
-                    envelope=envelope,
-                    tool_args=tool_args,
-                    requires_two_approvers=bool(envelope.get("requires_two_approvers")),
-                )
-        finally:
-            cx.close()
-
-    yield AgentService(app=app, seed=seed)
-
-
-def _approval_router(engine: Any, agent_app: Any) -> OrderRouter:
+def _approval_router(engine: Any, agent: Any) -> OrderRouter:
     """Router whose HTTP clients reach the engine and agent apps by host."""
-
-    def factory(headers: dict[str, str]) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            mounts={
-                ENGINE_BASE: httpx.ASGITransport(app=engine.app),
-                AGENT_BASE: httpx.ASGITransport(app=agent_app),
-            },
-            headers=headers,
-        )
-
     return OrderRouter(
         mcp_url=f"{ENGINE_BASE}/mcp",
         approvals_url=AGENT_BASE,
-        http_client_factory=factory,
+        http_client_factory=agent.client_factory(engine),
     )
 
+
+_FIX_HEADERS = {"X-Actor-Id": "engine:fix:oms01", "X-Tenant-Id": "demo"}
 
 _BIG_ORDER_ARGS = {
     "portfolio_id": "demo:treasury",
@@ -377,16 +317,15 @@ _BIG_ORDER_ARGS = {
 
 async def test_approval_resolution_books_trade(governed_engine, agent) -> None:
     governed_engine.roles[("human:alice", "demo:treasury")] = "trader"
-    router = _approval_router(governed_engine, agent.app)
+    router = _approval_router(governed_engine, agent)
 
     pending = await router.route_new_order(
         _order(qty="2000000", cl_ord_id="C-9"), session=_session()
     )
-    assert pending.pending is True and pending.approval_envelope is not None
-    agent.seed("apr-1", pending.approval_envelope, _BIG_ORDER_ARGS)
+    assert pending.pending is True and pending.approval_id is not None
 
     resolved = await router.resolve_approval(
-        approval_id="apr-1", approver_actor_id="human:alice", tenant_id="demo"
+        approval_id=pending.approval_id, approver_actor_id="human:alice", tenant_id="demo"
     )
 
     assert resolved.decision == "Allow"
@@ -398,13 +337,15 @@ async def test_approval_resolution_books_trade(governed_engine, agent) -> None:
 
 
 async def test_approval_rejection_rejects_order(governed_engine, agent) -> None:
-    router = _approval_router(governed_engine, agent.app)
+    router = _approval_router(governed_engine, agent)
     pending = await router.route_new_order(_order(qty="2000000"), session=_session())
-    assert pending.approval_envelope is not None
-    agent.seed("apr-2", pending.approval_envelope, _BIG_ORDER_ARGS)
+    assert pending.approval_id is not None
 
     resolved = await router.resolve_approval(
-        approval_id="apr-2", approver_actor_id="human:alice", tenant_id="demo", decision="reject"
+        approval_id=pending.approval_id,
+        approver_actor_id="human:alice",
+        tenant_id="demo",
+        decision="reject",
     )
 
     assert resolved.accepted is False
@@ -414,7 +355,7 @@ async def test_approval_rejection_rejects_order(governed_engine, agent) -> None:
 
 async def test_dual_approval_waits_for_second_approver(governed_engine, agent) -> None:
     governed_engine.roles[("human:bob", "demo:treasury")] = "trader"
-    router = _approval_router(governed_engine, agent.app)
+    router = _approval_router(governed_engine, agent)
     pending = await router.route_new_order(_order(qty="2000000"), session=_session())
     assert pending.approval_envelope is not None
     agent.seed(
@@ -435,7 +376,7 @@ async def test_dual_approval_waits_for_second_approver(governed_engine, agent) -
 
 
 async def test_unknown_approval_is_rejected(governed_engine, agent) -> None:
-    router = _approval_router(governed_engine, agent.app)
+    router = _approval_router(governed_engine, agent)
     resolved = await router.resolve_approval(
         approval_id="does-not-exist", approver_actor_id="human:alice", tenant_id="demo"
     )
@@ -450,3 +391,110 @@ async def test_unreachable_approval_service_is_rejected() -> None:
     )
     assert resolved.accepted is False
     assert "approval resolution failed" in (resolved.reject_reason or "")
+
+
+# ---------------------------------------------------------------------------
+# Approval status (what the acceptor polls) and the queue's checks
+# ---------------------------------------------------------------------------
+
+
+async def _status(router: OrderRouter, approval_id: str) -> Any:
+    return await router.approval_status(
+        approval_id=approval_id, actor_id="engine:fix:oms01", tenant_id="demo"
+    )
+
+
+async def test_approval_status_follows_approval(governed_engine, agent) -> None:
+    governed_engine.roles[("human:alice", "demo:treasury")] = "trader"
+    router = _approval_router(governed_engine, agent)
+    pending = await router.route_new_order(_order(qty="2000000"), session=_session())
+    assert pending.approval_id is not None
+
+    waiting = await _status(router, pending.approval_id)
+    assert waiting.pending is True and waiting.decision == "RequireHumanApproval"
+
+    await router.resolve_approval(
+        approval_id=pending.approval_id, approver_actor_id="human:alice", tenant_id="demo"
+    )
+    done = await _status(router, pending.approval_id)
+    assert done.accepted is True and done.pending is False
+    (trade,) = governed_engine.rows
+    assert done.booked_trade_id == str(trade.id)
+
+
+async def test_approval_status_reports_rejection(governed_engine, agent) -> None:
+    router = _approval_router(governed_engine, agent)
+    pending = await router.route_new_order(_order(qty="2000000"), session=_session())
+    assert pending.approval_id is not None
+    await router.resolve_approval(
+        approval_id=pending.approval_id,
+        approver_actor_id="human:alice",
+        tenant_id="demo",
+        decision="reject",
+    )
+    done = await _status(router, pending.approval_id)
+    assert done.accepted is False and done.pending is False
+    assert done.reject_reason == "approval rejected"
+
+
+async def test_approval_status_reports_expiry(governed_engine, agent) -> None:
+    router = _approval_router(governed_engine, agent)
+    pending = await router.route_new_order(_order(qty="2000000"), session=_session())
+    assert pending.approval_id is not None
+    agent.set_state(pending.approval_id, "EXPIRED")
+    done = await _status(router, pending.approval_id)
+    assert done.accepted is False and done.pending is False
+    assert done.reject_reason == "approval expired"
+
+
+async def test_approval_status_hides_other_tenants(governed_engine, agent) -> None:
+    router = _approval_router(governed_engine, agent)
+    pending = await router.route_new_order(_order(qty="2000000"), session=_session())
+    assert pending.approval_id is not None
+    other = await router.approval_status(
+        approval_id=pending.approval_id, actor_id="engine:fix:oms01", tenant_id="other"
+    )
+    assert other.accepted is False
+    assert "not in the approval queue" in (other.reject_reason or "")
+
+
+async def _register(
+    engine: Any, agent: Any, envelope: dict[str, Any], tool_args: dict[str, Any]
+) -> httpx.Response:
+    async with agent.client_factory(engine)(_FIX_HEADERS) as http:
+        return await http.post(
+            f"{AGENT_BASE}/approvals", json={"envelope": envelope, "tool_args": tool_args}
+        )
+
+
+async def _held_envelope(engine: Any) -> dict[str, Any]:
+    # The router without an agent: just the engine's answer.
+    payload_router = _router(engine)
+    result = await payload_router._call_tool("create_trade", _BIG_ORDER_ARGS, headers=_FIX_HEADERS)
+    envelope = result.structuredContent
+    assert isinstance(envelope, dict) and envelope["requires_human_approval"] is True
+    return envelope
+
+
+@pytest.mark.parametrize(
+    ("tamper", "detail"),
+    [
+        (lambda env, args: ({**env, "requires_two_approvers": True}, args), "not signed"),
+        (lambda env, args: ({k: v for k, v in env.items() if k != "sig"}, args), "not signed"),
+        (lambda env, args: (env, {**args, "quantity": "20000000"}), "notional"),
+        (lambda env, args: (env, {**args, "portfolio_id": "demo:other"}), "portfolio_id"),
+    ],
+)
+async def test_queue_refuses_tampered_registration(governed_engine, agent, tamper, detail) -> None:
+    envelope, args = tamper(await _held_envelope(governed_engine), dict(_BIG_ORDER_ARGS))
+    response = await _register(governed_engine, agent, envelope, args)
+    assert response.status_code == 400
+    assert detail in response.json()["detail"]
+
+
+async def test_queue_refuses_duplicate_registration(governed_engine, agent) -> None:
+    envelope = await _held_envelope(governed_engine)
+    first = await _register(governed_engine, agent, envelope, _BIG_ORDER_ARGS)
+    assert first.status_code == 201
+    again = await _register(governed_engine, agent, envelope, _BIG_ORDER_ARGS)
+    assert again.status_code == 409

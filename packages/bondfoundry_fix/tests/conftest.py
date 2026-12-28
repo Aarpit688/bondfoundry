@@ -7,6 +7,10 @@ real policy gate (``enforce`` -> ``bondfoundry_policy.evaluate`` ->
 signed approval envelope or ``PolicyViolation``). Only persistence is
 replaced: actor lookup, portfolio roles and audit-chain writes go to
 in-memory stand-ins, so no Postgres is needed.
+
+``agent`` runs the real agent service app (approval queue, resolve
+endpoint) over a temporary agent.db, rerunning approved calls into the
+in-process engine.
 """
 
 from __future__ import annotations
@@ -20,9 +24,13 @@ from typing import Any
 
 import httpx
 import pytest
+from mcp.client.streamable_http import streamable_http_client
+
+from mcp import ClientSession
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ENGINE_BASE = "http://engine.test"
+AGENT_BASE = "http://agent.test"
 FIX_ACTOR = "engine:fix:oms01"
 PORTFOLIO = "demo:treasury"
 
@@ -125,3 +133,110 @@ async def governed_engine(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Gove
     finally:
         stop.set()
         await task
+
+
+async def _call_governed(
+    engine: Any, tool: str, args: dict[str, Any], actor_id: str, tenant_id: str
+) -> dict[str, Any]:
+    """What the agent's ``mcp_client.call_tool`` does, over the in-process engine."""
+    headers = {"X-Actor-Id": actor_id, "X-Tenant-Id": tenant_id}
+    async with (
+        engine.client_factory()(headers) as http,
+        streamable_http_client(f"{ENGINE_BASE}/mcp", http_client=http) as (read, write, _),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        result = await session.call_tool(tool, args)
+    if isinstance(result.structuredContent, dict):
+        return result.structuredContent
+    return {"text": "\n".join(getattr(c, "text", "") for c in result.content)}
+
+
+@dataclass
+class AgentService:
+    """The real agent FastAPI app over a temporary agent.db."""
+
+    app: Any
+    seed: Callable[[str, dict[str, Any], dict[str, Any]], None]
+    set_state: Callable[[str, str], None]
+
+    def client_factory(
+        self, engine: GovernedEngine
+    ) -> Callable[[dict[str, str]], httpx.AsyncClient]:
+        """HTTP clients that reach the engine and this agent app by host."""
+
+        def make(headers: dict[str, str]) -> httpx.AsyncClient:
+            return httpx.AsyncClient(
+                mounts={
+                    ENGINE_BASE: httpx.ASGITransport(app=engine.app),
+                    AGENT_BASE: httpx.ASGITransport(app=self.app),
+                },
+                headers=headers,
+            )
+
+        return make
+
+
+@pytest.fixture
+async def agent(
+    governed_engine: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[AgentService]:
+    pytest.importorskip("bondfoundry_agent.main")
+    from bondfoundry_agent import mcp_client
+    from bondfoundry_agent.config import AgentSettings
+    from bondfoundry_agent.main import create_app
+    from bondfoundry_agent.store import db as agent_db
+    from bondfoundry_agent.store.repos import PendingApprovalRepo, SessionRepo
+
+    async def call_tool(
+        url: str, tool_name: str, args: dict[str, Any], actor_id: str, tenant_id: str
+    ) -> dict[str, Any]:
+        return await _call_governed(governed_engine, tool_name, args, actor_id, tenant_id)
+
+    monkeypatch.setattr(mcp_client, "call_tool", call_tool)
+    monkeypatch.delenv("BONDFOUNDRY_AUTH_BACKEND", raising=False)
+    settings = AgentSettings(
+        _env_file=None,
+        db_path=tmp_path / "agent.db",
+        policy_file=REPO_ROOT / "config" / "policy.yaml",
+        environment="dev",
+    )
+    app = create_app(settings)
+
+    def seed(approval_id: str, envelope: dict[str, Any], tool_args: dict[str, Any]) -> None:
+        cx = agent_db.connect(settings.db_path)
+        try:
+            with agent_db.tx(cx):
+                if SessionRepo.get(cx, "sess-fix") is None:
+                    SessionRepo.create(
+                        cx,
+                        "sess-fix",
+                        "human:alice",
+                        "llm:sess-fix",
+                        "demo",
+                        ["demo:treasury"],
+                        "test",
+                    )
+                PendingApprovalRepo.create(
+                    cx,
+                    approval_id=approval_id,
+                    session_id="sess-fix",
+                    tool="create_trade",
+                    portfolio_id="demo:treasury",
+                    reason=envelope["policy_violation"]["reason"],
+                    envelope=envelope,
+                    tool_args=tool_args,
+                    requires_two_approvers=bool(envelope.get("requires_two_approvers")),
+                )
+        finally:
+            cx.close()
+
+    def set_state(approval_id: str, state: str) -> None:
+        cx = agent_db.connect(settings.db_path)
+        try:
+            with agent_db.tx(cx):
+                cx.execute("UPDATE pending_approvals SET state=? WHERE id=?", (state, approval_id))
+        finally:
+            cx.close()
+
+    yield AgentService(app=app, seed=seed, set_state=set_state)

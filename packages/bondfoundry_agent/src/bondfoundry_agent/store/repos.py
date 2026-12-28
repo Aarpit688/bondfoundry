@@ -173,10 +173,12 @@ class PendingApprovalRepo:
         row = cx.execute("SELECT * FROM pending_approvals WHERE id=?", (approval_id,)).fetchone()
         if not row:
             return None
+        result_json = row["result_json"]  # added by db.apply_schema on older databases
         return {
             **dict(row),
             "envelope": json.loads(row["envelope_json"]),
             "tool_args": json.loads(row["tool_args_json"]),
+            "result": json.loads(result_json) if result_json else None,
         }
 
     @staticmethod
@@ -222,13 +224,19 @@ class PendingApprovalRepo:
         approval_id: str,
         action: str,  # 'approved' | 'rejected'
         rationale: str,
+        result: dict | None = None,
     ) -> None:
         cx.execute(
             """
             UPDATE pending_approvals
             SET state='RESOLVED', resolved_action=?, rationale=?,
-                resolved_at=datetime('now')
+                resolved_at=datetime('now'), result_json=?
             WHERE id=?
             """,
-            (action, rationale, approval_id),
+            (
+                action,
+                rationale,
+                json.dumps(result) if result is not None else None,
+                approval_id,
+            ),
         )

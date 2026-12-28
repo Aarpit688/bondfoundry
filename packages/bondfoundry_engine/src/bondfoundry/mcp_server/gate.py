@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from types import TracebackType
@@ -106,6 +107,10 @@ async def enforce(
 
     The actor and tenant come from the MCP transport's contextvars. The REST
     API resolves its caller differently and calls :func:`enforce_as`.
+
+    Every approval envelope carries a fresh ``approval_id``, also recorded on
+    the ``APPROVAL_REQUESTED`` audit row, so a caller that queues the held
+    action (the agent service, the FIX gateway) can use one id end to end.
     """
     return await enforce_as(
         session,
@@ -118,6 +123,7 @@ async def enforce(
         rationale=rationale,
         request_payload=request_payload,
         correlation_id=correlation_id,
+        approval_id=uuid.uuid4().hex,
     )
 
 

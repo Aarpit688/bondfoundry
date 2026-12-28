@@ -21,6 +21,11 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 def apply_schema(cx: sqlite3.Connection) -> None:
     cx.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+    # ``CREATE TABLE IF NOT EXISTS`` leaves an older agent.db as it was, so
+    # add columns introduced after the first release here.
+    columns = {row["name"] for row in cx.execute("PRAGMA table_info(pending_approvals)")}
+    if "result_json" not in columns:
+        cx.execute("ALTER TABLE pending_approvals ADD COLUMN result_json TEXT")
 
 
 @contextmanager

@@ -58,6 +58,14 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- FIX gateway: above-materiality orders now join the agent service's approval queue and get
+  their final `ExecutionReport` (`Filled` or `Rejected`) once a human decides. Approval
+  envelopes from the governed MCP tools carry an `approval_id`, also on the
+  `APPROVAL_REQUESTED` audit row; the PendingNew report quotes it in `Text (58)`. The agent
+  service adds `POST /approvals` (queue an engine-signed envelope, checked against the arguments
+  it will rerun) and `GET /approvals/{id}`, and keeps the rerun's result on the approval.
+  `bondfoundry-fix` now declares `anyio`
+  ([#136](https://github.com/esploro-group/bondfoundry/issues/136)).
 - `MockCurveProvider` with a zero slope now gives a flat curve at every tenor, including beyond
   10 years ([#240](https://github.com/esploro-group/bondfoundry/issues/240)).
 - `A2ARouter.register` raises `A2AProtocolError` when `session_id` is already registered instead of silently replacing the peer queue and tenant; callers must `unregister` first ([#244](https://github.com/esploro-group/bondfoundry/issues/244)).

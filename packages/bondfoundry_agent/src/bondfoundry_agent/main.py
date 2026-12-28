@@ -5,7 +5,9 @@ Endpoints:
 - ``POST /sessions``                          create a chat session (allocates an ``llm:*`` actor)
 - ``POST /chat``                              single-turn chat
 - ``POST /chat/stream``                       SSE-stream agent turn events
+- ``POST /approvals``                         queue an engine-signed envelope held for a gateway
 - ``POST /approvals/{id}/resolve``            human approve/reject; replays the original tool
+- ``GET  /approvals/{id}``                    one approval's state and, once approved, its result
 - ``GET  /sessions/{id}/messages``            chat history
 - ``GET  /sessions/{id}/traces``              per-turn latency telemetry
 - ``GET  /approvals``                         pending approvals (optionally per session)
@@ -22,11 +24,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import ulid
 from bondfoundry_authlib import install_auth_middleware, install_auth_routes
 from bondfoundry_policy import PolicyConfig, load_policy_config
+from bondfoundry_policy.envelope import is_signed_approval_envelope
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -87,6 +91,11 @@ class ChatResponseOut(BaseModel):
 class ResolveApprovalRequest(BaseModel):
     action: str  # 'approve' | 'reject'
     rationale: str
+
+
+class RegisterApprovalRequest(BaseModel):
+    envelope: dict  # the signed envelope the engine returned to the caller
+    tool_args: dict  # the arguments of the held call, rerun on approval
 
 
 class McpCallRequest(BaseModel):
@@ -251,6 +260,99 @@ def create_app(settings: AgentSettings | None = None) -> FastAPI:
 
         return EventSourceResponse(_gen())
 
+    # ---- Approvals held for a gateway (FIX) ----
+
+    @app.post("/approvals", response_model=None, status_code=201)
+    def register_approval(body: RegisterApprovalRequest, request: Request) -> dict:
+        """Queue an approval the engine held for a non-agent caller.
+
+        The FIX gateway calls ``create_trade`` itself, so the agent loop never
+        sees the envelope. The gateway posts it here and the held order joins
+        the same queue as agent-proposed actions. The envelope must carry the
+        engine's signature and its ``approval_id``, and the arguments to rerun
+        must match what the engine evaluated.
+        """
+        actor_id, tenant_id = _actor_from_request(request)
+        envelope = body.envelope
+        if not is_signed_approval_envelope(envelope):
+            raise HTTPException(status_code=400, detail="approval envelope is not signed")
+        approval_id = envelope.get("approval_id")
+        if not isinstance(approval_id, str) or not approval_id:
+            raise HTTPException(status_code=400, detail="approval envelope has no approval_id")
+        raw_op = envelope.get("op")
+        op: dict = raw_op if isinstance(raw_op, dict) else {}
+        tool = op.get("tool")
+        if not isinstance(tool, str) or not tool:
+            raise HTTPException(status_code=400, detail="approval envelope names no tool")
+        portfolio_id = op.get("portfolio_id")
+        if body.tool_args.get("portfolio_id") != portfolio_id:
+            raise HTTPException(
+                status_code=400, detail="tool_args portfolio_id does not match the envelope"
+            )
+        if tool == "create_trade" and not _trade_notional_matches(body.tool_args, op):
+            raise HTTPException(
+                status_code=400, detail="tool_args notional does not match the envelope"
+            )
+        reason = (envelope.get("policy_violation") or {}).get("reason", "UNKNOWN")
+        session_id = f"gateway:{tenant_id}:{actor_id}"
+        cx = agent_db.connect(settings.db_path)
+        try:
+            with agent_db.tx(cx):
+                if PendingApprovalRepo.get(cx, approval_id) is not None:
+                    raise HTTPException(status_code=409, detail="approval is already queued")
+                sess = SessionRepo.get(cx, session_id)
+                if sess is None:
+                    # Approvals hang off a session; a gateway gets one per
+                    # (tenant, actor), with the gateway actor in both slots.
+                    SessionRepo.create(
+                        cx,
+                        session_id=session_id,
+                        human_actor_id=actor_id,
+                        llm_actor_id=actor_id,
+                        tenant_id=tenant_id,
+                        portfolio_ids=[portfolio_id] if portfolio_id else [],
+                        model="gateway",
+                    )
+                PendingApprovalRepo.create(
+                    cx,
+                    approval_id=approval_id,
+                    session_id=session_id,
+                    tool=tool,
+                    portfolio_id=portfolio_id,
+                    reason=str(reason),
+                    envelope=envelope,
+                    tool_args=body.tool_args,
+                    requires_two_approvers=bool(envelope.get("requires_two_approvers")),
+                )
+        finally:
+            cx.close()
+        return {"approval_id": approval_id, "state": "PENDING"}
+
+    @app.get("/approvals/{approval_id}", response_model=None)
+    def get_approval(approval_id: str, request: Request) -> dict:
+        """One approval's state, so a gateway can learn how it was decided."""
+        _, tenant_id = _actor_from_request(request)
+        cx = agent_db.connect(settings.db_path)
+        try:
+            approval = PendingApprovalRepo.get(cx, approval_id)
+            if approval is None:
+                raise HTTPException(status_code=404, detail="approval not found")
+            sess = SessionRepo.get(cx, approval["session_id"]) if approval["session_id"] else None
+            if sess and sess["tenant_id"] != tenant_id:
+                # Same answer as an unknown id: don't confirm another tenant's ids.
+                raise HTTPException(status_code=404, detail="approval not found")
+        finally:
+            cx.close()
+        return {
+            "approval_id": approval_id,
+            "state": approval["state"],
+            "action": approval["resolved_action"],
+            "rationale": approval["rationale"],
+            "requires_two_approvers": bool(approval["requires_two_approvers"]),
+            "first_approver_id": approval["first_approver_id"],
+            "result": approval["result"],
+        }
+
     # ---- Approval resolution (HITL + dual-HITL) ----
 
     @app.post("/approvals/{approval_id}/resolve", response_model=None)
@@ -312,7 +414,9 @@ def create_app(settings: AgentSettings | None = None) -> FastAPI:
                 tenant_id=tenant_id,
             )
             with agent_db.tx(cx):
-                PendingApprovalRepo.resolve(cx, approval_id, "approved", body.rationale)
+                PendingApprovalRepo.resolve(
+                    cx, approval_id, "approved", body.rationale, result=result
+                )
                 ChatRepo.append(
                     cx,
                     approval["session_id"],
@@ -441,6 +545,16 @@ def create_app(settings: AgentSettings | None = None) -> FastAPI:
         }
 
     return app
+
+
+def _trade_notional_matches(tool_args: dict, op: dict) -> bool:
+    """True when quantity x price / 100 equals the notional the engine gated."""
+    try:
+        notional = Decimal(str(tool_args["quantity"])) * Decimal(str(tool_args["price"])) / 100
+        gated = Decimal(str(op.get("notional_usd") or "0"))
+    except (KeyError, InvalidOperation):
+        return False
+    return notional == gated
 
 
 def _get_session_or_404(settings: AgentSettings, session_id: str) -> dict:

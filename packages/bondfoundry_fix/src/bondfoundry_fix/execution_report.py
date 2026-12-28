@@ -69,7 +69,7 @@ def build_execution_report(
         msg.append_pair(FixField.LeavesQty, _fix_decimal(order_qty))
         msg.append_pair(FixField.CumQty, "0")
         msg.append_pair(FixField.AvgPx, "0")
-        approval_id = (decision.approval_envelope or {}).get("approval_id")
+        approval_id = decision.approval_id or (decision.approval_envelope or {}).get("approval_id")
         if approval_id:
             msg.append_pair(FixField.Text, f"PendingNew approval_id={approval_id}")
     elif decision.accepted:
