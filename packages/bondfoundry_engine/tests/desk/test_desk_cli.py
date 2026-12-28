@@ -54,3 +54,41 @@ def test_missing_export_dependency(
     error = _error(["batch", str(positions), "--flat-yield", "4.4", "--out", str(out)], capsys)
     assert dependency in error
     assert "uv sync --all-extras --all-packages" in error
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_detail"),
+    [
+        ("risk.xls", "'.xls'"),
+        ("risk.txt", "'.txt'"),
+        ("risk", "no file extension"),
+    ],
+)
+def test_unsupported_out_extension_rejected_before_pricing(
+    filename: str,
+    expected_detail: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    positions = tmp_path / "positions.csv"
+    positions.write_text("isin,currency,notional,coupon_pct,maturity_date\n", encoding="utf-8")
+    out = tmp_path / filename
+
+    def fail_if_called(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("run_batch should not be called for unsupported --out extension")
+
+    monkeypatch.setattr(cli, "run_batch", fail_if_called)
+    error = _error(["batch", str(positions), "--flat-yield", "4.4", "--out", str(out)], capsys)
+    assert expected_detail in error
+    assert ".csv, .xlsx, .parquet or .json" in error
+    assert not out.exists()
+
+
+def test_write_rows_rejects_unsupported_extension(tmp_path: Path) -> None:
+    from datetime import date
+
+    out = tmp_path / "risk.xls"
+    with pytest.raises(ValueError, match=r"unsupported --out format '\.xls'"):
+        cli.write_rows([], out, date(2024, 12, 16))
+    assert not out.exists()

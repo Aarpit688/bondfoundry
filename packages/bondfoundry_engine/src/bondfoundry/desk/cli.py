@@ -124,15 +124,28 @@ def run_batch(
     )
 
 
+_SUPPORTED_OUT_FORMATS = (".csv", ".xlsx", ".parquet", ".json")
+
+
+def _validate_out_path(out: Path) -> str:
+    suffix = out.suffix.lower()
+    if suffix in _SUPPORTED_OUT_FORMATS:
+        return suffix
+    detail = (
+        f"unsupported --out format {suffix!r}" if suffix else "--out path has no file extension"
+    )
+    raise ValueError(f"{out}: {detail}; use .csv, .xlsx, .parquet or .json")
+
+
 def write_rows(rows: list[dict[str, Any]], out: Path, valuation_date: date) -> None:
     """Write rows as CSV / XLSX / Parquet / JSON (by extension). Numbers are written as numbers."""
+    suffix = _validate_out_path(out)
     import pandas as pd
 
     df = pd.DataFrame(rows)
     numeric = [c for c in df.columns if c not in ("isin", "currency", "maturity_date", "error")]
     for c in numeric:
         df[c] = pd.to_numeric(df[c], errors="coerce")
-    suffix = out.suffix.lower()
     if suffix == ".xlsx":
         meta = pd.DataFrame(
             {
@@ -287,14 +300,17 @@ def cmd_price(args: argparse.Namespace) -> None:
 
 
 def cmd_batch(args: argparse.Namespace) -> None:
+    out = Path(args.out) if args.out else None
+    if out is not None:
+        _validate_out_path(out)
     vd = _date(args.valuation_date, "--valuation-date") if args.valuation_date else date.today()
     curves = load_curves(Path(args.curves), vd) if args.curves else None
     fy = _decimal(args.flat_yield, "--flat-yield") if args.flat_yield is not None else None
     if curves is None and fy is None:
         raise SystemExit("pass --curves or --flat-yield")
     rows = run_batch(Path(args.positions), vd, curves, fy, ladder=args.ladder)
-    if args.out:
-        write_rows(rows, Path(args.out), vd)
+    if out is not None:
+        write_rows(rows, out, vd)
         ok = sum(1 for r in rows if not r.get("error"))
         print(f"wrote {args.out}: {ok}/{len(rows)} rows priced", file=sys.stderr)
     if args.json:

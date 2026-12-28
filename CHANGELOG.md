@@ -62,6 +62,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- `bondfoundry-desk batch`: `--out` with an unsupported extension (such as `.xls` or `.txt`) is rejected before pricing, instead of silently writing CSV ([#275](https://github.com/esploro-group/bondfoundry/issues/275)).
 - FIX gateway: above-materiality orders now join the agent service's approval queue and get
   their final `ExecutionReport` (`Filled` or `Rejected`) once a human decides. Approval
   envelopes from the governed MCP tools carry an `approval_id`, also on the
