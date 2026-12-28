@@ -52,13 +52,21 @@ cd bondfoundry
 uv sync
 
 # Price 10mm of a 4.25% 2033 bond at a flat 4.40% yield, with a parallel shift ladder
+# Expected output (settle 2024-12-17): clean 99.2451, accrued 0.3757, dirty 99.6208
 uv run bondfoundry-desk price --coupon 4.25 --maturity 2033-11-15 --flat-yield 4.40 \
-  --notional 10000000 --ladder
+  --notional 10000000 --valuation-date 2024-12-16 --ladder
 
 # Ask the policy gate whether an LLM with the trader role may book a 25mm trade alone
 uv run bondfoundry-desk policy --tool create_trade --actor-kind llm --role trader --notional 25000000
+```
 
-# Give Claude Code the same tools over MCP
+Without `--valuation-date`, the bond is valued on today's date, so pinning `2024-12-16` keeps the printed prices reproducible (`clean_price` `99.2451`, `accrued_interest` `0.3757`, `dirty_price` `99.6208`).
+
+The `bondfoundry-desk policy` command is a **dry run**: no trade is booked and no approval is queued. At the default `materiality_usd` threshold of `$1,000,000`, `--notional 1000000` returns `Allow`, while `--notional 1000001` (or `25000000`) returns `RequireHumanApproval` citing `policy.yaml#/clauses/MATERIALITY_OVER_THRESHOLD`.
+
+**Optional (requires Claude Code):** give Claude Code the same tools over MCP:
+
+```sh
 claude mcp add bondfoundry -- uv run --directory "$PWD" bondfoundry-mcp --mode desk
 ```
 
