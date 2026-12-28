@@ -110,13 +110,107 @@ def coverage(results_dir: str, threshold: float, out: str | None) -> None:
         raise SystemExit(1)
 
 
+# ---- market-access ---------------------------------------------------
+
+
+def _run_market_access_to_dir(
+    *,
+    firm_facts: str,
+    out_dir: Path,
+    policy: str | None = None,
+    fix_sessions: str | None = None,
+) -> tuple[Path, Path, dict[str, Any]]:
+    from bondfoundry_policy.config import load_policy_config
+
+    from .market_access import load_fix_sessions_file, write_market_access_artifacts
+
+    policy_path = Path(policy or os.environ.get("BONDFOUNDRY_POLICY_FILE", "config/policy.yaml"))
+    if policy_path.exists():
+        policy_config = load_policy_config(policy_path)
+    else:
+        policy_config = None
+        click.echo(
+            f"warning: policy file not found at {policy_path}; "
+            "no controls.* facts derived (missing policy is not compliance)",
+            err=True,
+        )
+    sessions = load_fix_sessions_file(Path(fix_sessions)) if fix_sessions else None
+    try:
+        return write_market_access_artifacts(
+            firm_facts_path=Path(firm_facts),
+            out_dir=out_dir,
+            policy_config=policy_config,
+            fix_sessions=sessions,
+        )
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
+@main.command("market-access")
+@click.option(
+    "--firm-facts",
+    type=click.Path(exists=True, dir_okay=False),
+    required=True,
+    help="YAML or JSON file with firm-supplied bd.* facts and attestations.",
+)
+@click.option(
+    "--policy",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Path to policy.yaml (defaults to BONDFOUNDRY_POLICY_FILE or config/policy.yaml).",
+)
+@click.option(
+    "--fix-sessions",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Optional FIX sessions YAML file.",
+)
+@click.option(
+    "--out",
+    type=click.Path(),
+    required=True,
+    help="Output directory for market-access-facts.yaml and market-access-decision.json.",
+)
+def market_access(
+    firm_facts: str,
+    policy: str | None,
+    fix_sessions: str | None,
+    out: str,
+) -> None:
+    """Check BondFoundry's pre-trade controls against carveout's us-market-access pack."""
+    facts_path, decision_path, record = _run_market_access_to_dir(
+        firm_facts=firm_facts,
+        out_dir=Path(out),
+        policy=policy,
+        fix_sessions=fix_sessions,
+    )
+    verdict = record.get("verdict", "unknown")
+    decision_id = record.get("decision_id", "")
+    click.echo(f"verdict={verdict} decision_id={decision_id}")
+    click.echo(f"wrote {facts_path} + {decision_path}")
+
+
 # ---- evidence-pack ---------------------------------------------------
 
 
 @main.command("evidence-pack")
 @click.option("--period", default="30d", help="Time window for audit extract.")
 @click.option("--out", type=click.Path(), default="evidence", help="Output directory.")
-def evidence_pack(period: str, out: str) -> None:
+@click.option(
+    "--firm-facts",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Optional YAML/JSON file with firm-supplied SEC 15c3-5 facts.",
+)
+@click.option(
+    "--fix-sessions",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Optional FIX sessions YAML file for market-access control derivation.",
+)
+def evidence_pack(period: str, out: str, firm_facts: str | None, fix_sessions: str | None) -> None:
     """Bundle audit + policy + eval + control mapping for an auditor."""
     import shutil
     import tarfile
@@ -145,7 +239,15 @@ def evidence_pack(period: str, out: str) -> None:
     if latest.exists():
         shutil.copytree(latest, pack_dir / "eval-latest", dirs_exist_ok=True)
 
-    # 5. Manifest.
+    # 5. Optional SEC 15c3-5 market-access check via carveout.
+    if firm_facts:
+        _run_market_access_to_dir(
+            firm_facts=firm_facts,
+            out_dir=pack_dir,
+            fix_sessions=fix_sessions,
+        )
+
+    # 6. Manifest.
     manifest = {
         "pack_id": pack_id,
         "period": period,
@@ -154,7 +256,7 @@ def evidence_pack(period: str, out: str) -> None:
     }
     (pack_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    # 6. Tarball for handoff.
+    # 7. Tarball for handoff.
     tarball = pack_dir.with_suffix(".tar.gz")
     with tarfile.open(tarball, "w:gz") as tf:
         tf.add(pack_dir, arcname=pack_id)

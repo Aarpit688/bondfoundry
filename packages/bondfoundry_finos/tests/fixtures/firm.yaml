@@ -1,0 +1,6 @@
+# Sample firm-level facts for SEC 15c3-5 (us-market-access) checks.
+# These facts describe the firm and must come from the user, never from code.
+bd.has_market_access: true
+bd.provides_access_to_others: false
+bd.only_exempt_routing: false
+bd.sec_exemptive_order: false
