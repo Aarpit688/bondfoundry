@@ -47,6 +47,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Changed
 
+- The curve rate lookup and mock curve generation routes resolve the caller through `ActorDep`, like the other curve routes, and a test checks every curve route does.
 - README quickstart pins the valuation date so the example prices are reproducible, marks the Claude Code step optional, and says the policy check is a dry run ([#255](https://github.com/esploro-group/bondfoundry/issues/255)).
 - The engine, worker and agent images run as UID/GID 1000 and the web image as unprivileged
   nginx, now on port 8080 instead of 80. They also start under an arbitrary UID in group 0 and with a

@@ -183,6 +183,7 @@ async def get_curve(
 )
 async def get_interpolated_rate(
     curve_id: int,
+    actor: ActorDep,
     term: Decimal = Query(gt=0, description="Term in years"),
     repository: CurveRepositoryDep = ...,  # type: ignore[assignment]
 ) -> InterpolatedRateResponse:
@@ -305,6 +306,7 @@ async def ingest_curve(
     description="Generate a mock curve for testing purposes",
 )
 async def generate_mock_curve(
+    actor: ActorDep,
     currency: str = Query(min_length=3, max_length=3, description="Currency code"),
     curve_date: date | None = Query(default=None, description="Curve date"),
     base_rate: Decimal | None = Query(default=None, description="Base rate (e.g., 0.03 for 3%)"),
