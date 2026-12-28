@@ -7,6 +7,9 @@ Notable changes to BondFoundry. The format follows
 
 ### Added
 
+- Optional `unadjusted_accrual=True` on `QuantLibBondPricingEngine.price_bond` uses contractual coupon boundaries and Modified Following payments. The default is unchanged (#271).
+- QuantLib parity test for the fixed-rate bond in QuantLib-SWIG's `bonds.py` example, under `packages/bondfoundry_engine/tests/parity/quantlib_examples/`; the parity doc now says which tolerance rows are tested (#271).
+
 - Optional `bondfoundry-governed` stdio MCP server entry in `.mcp.json` (fails fast naming
   missing `DATABASE_URL` / `BONDFOUNDRY_ACTOR_ID` while keeping the `bondfoundry` desk server
   working), updated `scripts/ci/check_plugin.py` validation, and `llm:` actor setup docs in

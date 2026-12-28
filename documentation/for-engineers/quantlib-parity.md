@@ -38,22 +38,38 @@ in want to know if the wheel didn't install in their environment.
 
 ## Parity tolerances
 
-We track parity against published QuantLib reference examples in
-`packages/bondfoundry_engine/tests/parity/quantlib_examples/`. The
-tolerance budget per asset class:
+The [QuantLib-SWIG fixed-rate example](https://github.com/lballabio/QuantLib-SWIG/blob/v1.42.1/Python/examples/bonds.py)
+is tested in `packages/bondfoundry_engine/tests/parity/quantlib_examples/`.
+Only `price_bond(..., unadjusted_accrual=True)` matches the example's
+clean price, dirty price and accrued interest to 1e-6 per 100. This option
+keeps contractual accrual dates and uses Modified Following payments.
+The unchanged default moves the November 15 coupon boundary to November 17.
+Accrued interest is 0.01656732 lower and clean price is 0.01656732 higher
+per 100. Dirty price matches. Existing callers do not opt in automatically.
 
-| Class | Clean | DV01 | KRD |
-|---|---|---|---|
-| US vanilla treasury | < 1e-6 | < 1e-4 | < 5e-4 |
-| EUR sovereign | < 1e-6 | < 1e-4 | < 5e-4 |
-| GBP gilt | < 1e-6 | < 1e-4 | < 5e-4 |
-| JPY JGB | < 1e-6 | < 1e-4 | < 5e-4 |
-| Callable bond | < 1e-5 | < 5e-4 | n/a |
-| FRN | < 1e-5 | < 5e-4 | n/a |
-| Inflation-linked | < 1e-5 | < 5e-4 | n/a |
+The standard USD engine uses T+1, so the test anchors
+its curve one business day before the example's September 18, 2008 settlement.
+The desk takes settlement directly. Its unadjusted payment dates, sampled
+curve and four-decimal output have separate regression limits of 0.002
+for clean and dirty price and 0.00005 for accrued interest, per 100 face.
 
-Failures in the parity test suite are gating — a regression in
-day-count handling rolls back the backend swap before it can hit prod.
+| Class | Clean | DV01 | KRD | Reference coverage |
+|---|---|---|---|---|
+| US vanilla treasury | < 1e-6 | < 1e-4 | < 5e-4 | One fixed-rate example with `unadjusted_accrual=True` only. Default misses clean and accrued. |
+| EUR sovereign | < 1e-6 | < 1e-4 | < 5e-4 | not yet parity-tested |
+| GBP gilt | < 1e-6 | < 1e-4 | < 5e-4 | not yet parity-tested |
+| JPY JGB | < 1e-6 | < 1e-4 | < 5e-4 | not yet parity-tested |
+| Callable bond | < 1e-5 | < 5e-4 | n/a | not yet parity-tested |
+| FRN | < 1e-5 | < 5e-4 | n/a | not yet parity-tested |
+| Inflation-linked | < 1e-5 | < 5e-4 | n/a | not yet parity-tested |
+
+DV01 and KRD columns are targets only. The example runs with the engine's
+QuantLib extra installed and skips otherwise. Run from the repository root:
+
+```bash
+uv sync --all-packages --extra dev --extra quantlib
+uv run --frozen pytest packages/bondfoundry_engine/tests/parity
+```
 
 ## What's *not* in v0.3.0
 

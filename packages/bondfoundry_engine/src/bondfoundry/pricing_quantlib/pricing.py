@@ -53,8 +53,13 @@ class QuantLibBondPricingEngine:
         as_of: date,
         sector: str | None = None,
         zero_compounding: Literal["continuous", "annual"] = "continuous",
+        unadjusted_accrual: bool = False,
     ) -> dict[str, Any]:
         """Return ``{clean, dirty, accrued, ytm}`` priced via QuantLib.
+
+        ``unadjusted_accrual`` uses contractual coupon boundaries and
+        modified-following payment dates for the QuantLib-SWIG convention.
+        The default retains the existing schedule and payment conventions.
 
         ``zero_compounding`` describes the input zero quotes, not the coupon
         frequency or the compounding used to report yield to maturity.
@@ -75,13 +80,15 @@ class QuantLibBondPricingEngine:
         day_count = _resolve_day_count(ql, conv.day_count.value)
         settlement_days = conv.settlement_days
 
+        # Some bonds accrue between contractual dates even when payment moves.
+        accrual = ql.Unadjusted if unadjusted_accrual else ql.ModifiedFollowing
         schedule = ql.Schedule(
             _to_ql_date(ql, issue_date),
             _to_ql_date(ql, maturity_date),
             ql.Period(int(12 / coupon_frequency), ql.Months),
             calendar,
-            ql.ModifiedFollowing,
-            ql.ModifiedFollowing,
+            accrual,
+            accrual,
             ql.DateGeneration.Backward,
             False,
         )
@@ -91,6 +98,7 @@ class QuantLibBondPricingEngine:
             schedule,
             [float(coupon_rate)],
             day_count,
+            ql.ModifiedFollowing if unadjusted_accrual else ql.Following,
         )
 
         # Build a piecewise-linear zero curve from the points; QuantLib's
