@@ -71,13 +71,34 @@ def check_plugin(root: Path = ROOT) -> tuple[list[str], str | None, int]:
     elif entries[0].get("source") not in ("./", "."):
         errors.append('marketplace.json: the plugin source should be the repository root, "./"')
 
-    server = mcp.get("mcpServers", {}).get("bondfoundry")
+    servers = mcp.get("mcpServers", {})
+    server = servers.get("bondfoundry")
     if not server:
         errors.append(".mcp.json: no mcpServers.bondfoundry entry")
     else:
         command = " ".join([server.get("command", ""), *server.get("args", [])])
         if "bondfoundry-mcp" not in command or "--mode desk" not in command:
             errors.append(".mcp.json: the server does not run `bondfoundry-mcp --mode desk`")
+
+    governed = servers.get("bondfoundry-governed")
+    if not governed:
+        errors.append(".mcp.json: no mcpServers.bondfoundry-governed entry")
+    else:
+        gov_cmd = " ".join([governed.get("command", ""), *governed.get("args", [])])
+        if (
+            "bondfoundry-mcp" not in gov_cmd
+            or "--mode governed" not in gov_cmd
+            or "--transport stdio" not in gov_cmd
+        ):
+            errors.append(
+                ".mcp.json: bondfoundry-governed does not run "
+                "`bondfoundry-mcp --mode governed --transport stdio`"
+            )
+        for env_var in ("DATABASE_URL", "BONDFOUNDRY_ACTOR_ID"):
+            if env_var not in gov_cmd:
+                errors.append(
+                    f".mcp.json: bondfoundry-governed must check {env_var} before starting"
+                )
 
     skills_dir = root / "skills"
     found = {p.name for p in skills_dir.iterdir() if p.is_dir()} if skills_dir.is_dir() else set()

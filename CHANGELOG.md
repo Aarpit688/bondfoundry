@@ -7,6 +7,11 @@ Notable changes to BondFoundry. The format follows
 
 ### Added
 
+- Optional `bondfoundry-governed` stdio MCP server entry in `.mcp.json` (fails fast naming
+  missing `DATABASE_URL` / `BONDFOUNDRY_ACTOR_ID` while keeping the `bondfoundry` desk server
+  working), updated `scripts/ci/check_plugin.py` validation, and `llm:` actor setup docs in
+  `documentation/integrations/agent-harnesses.md`
+  ([#119](https://github.com/esploro-group/bondfoundry/issues/119)).
 - `bondfoundry-finos market-access`: check the desk's pre-trade controls against carveout's `us-market-access` pack (SEC 15c3-5) and add the decision record to the evidence pack (#139).
 - Added a plugin icon for Claude Code and Codex using the existing BondFoundry logo
   ([#116](https://github.com/esploro-group/bondfoundry/issues/116)).

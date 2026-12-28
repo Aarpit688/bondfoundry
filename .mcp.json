@@ -6,6 +6,13 @@
         "-c",
         "if ! command -v \"${BONDFOUNDRY_MCP_BIN:-bondfoundry-mcp}\" >/dev/null 2>&1; then echo \"bondfoundry plugin: bondfoundry-mcp was not found on PATH. Install it with: uv tool install 'git+https://github.com/esploro-group/bondfoundry#subdirectory=packages/bondfoundry_engine' (needs uv and Python 3.12+), or set BONDFOUNDRY_MCP_BIN to its full path, then restart your agent. Setup guide: https://github.com/esploro-group/bondfoundry/blob/main/documentation/integrations/agent-harnesses.md\" >&2; exit 127; fi; exec \"${BONDFOUNDRY_MCP_BIN:-bondfoundry-mcp}\" --mode desk --transport stdio"
       ]
+    },
+    "bondfoundry-governed": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "missing=\"\"; if [ -z \"${DATABASE_URL:-}\" ]; then missing=\"DATABASE_URL\"; fi; if [ -z \"${BONDFOUNDRY_ACTOR_ID:-}\" ]; then missing=\"${missing:+$missing, }BONDFOUNDRY_ACTOR_ID\"; fi; if [ -n \"$missing\" ]; then echo \"bondfoundry-governed plugin: missing required environment variable(s): $missing. Set DATABASE_URL and BONDFOUNDRY_ACTOR_ID (use an llm:<id> actor id, e.g. llm:claude-code, and optional BONDFOUNDRY_TENANT_ID=demo), then restart your agent. Setup guide: https://github.com/esploro-group/bondfoundry/blob/main/documentation/integrations/agent-harnesses.md#governed-mcp-server\" >&2; exit 1; fi; if ! command -v \"${BONDFOUNDRY_MCP_BIN:-bondfoundry-mcp}\" >/dev/null 2>&1; then echo \"bondfoundry-governed plugin: bondfoundry-mcp was not found on PATH. Install it with: uv tool install 'git+https://github.com/esploro-group/bondfoundry#subdirectory=packages/bondfoundry_engine' (needs uv and Python 3.12+), or set BONDFOUNDRY_MCP_BIN to its full path, then restart your agent. Setup guide: https://github.com/esploro-group/bondfoundry/blob/main/documentation/integrations/agent-harnesses.md#governed-mcp-server\" >&2; exit 127; fi; export BONDFOUNDRY_TENANT_ID=\"${BONDFOUNDRY_TENANT_ID:-demo}\"; exec \"${BONDFOUNDRY_MCP_BIN:-bondfoundry-mcp}\" --mode governed --transport stdio"
+      ]
     }
   }
 }

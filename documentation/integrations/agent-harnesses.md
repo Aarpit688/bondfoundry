@@ -36,12 +36,15 @@ inputs and model behind every figure, and the gate's `rule_text` quoted verbatim
 does not allow an action. The same three roles drive the BondFoundry agent service, and its
 role prompts share those rules with the skills (`make skills-sync` keeps them in step).
 
-The **governed** server (Postgres book, enforced gate, hash-chained audit log) is not part
-of the plugin. To use it from a coding agent, run it over stdio with your identity in the
-environment, as in
-[`mcp/README.md`](https://github.com/esploro-group/bondfoundry/blob/main/mcp/README.md#streamable-http). Its HTTP transport trusts
-the `X-Actor-Id` and `X-Tenant-Id` headers without authenticating them, so do not expose it
-to other users until [#1](https://github.com/esploro-group/bondfoundry/issues/1) is fixed.
+The plugin also includes an optional **`bondfoundry-governed`** entry (`--mode governed --transport stdio`
+for the Postgres book, enforced policy gate and hash-chained audit log). It stays inactive unless
+both `DATABASE_URL` and `BONDFOUNDRY_ACTOR_ID` are set, and otherwise fails fast naming what is
+missing while `bondfoundry` (desk mode) keeps running. See
+[Governed MCP server](#governed-mcp-server) below, or
+[`mcp/README.md`](https://github.com/esploro-group/bondfoundry/blob/main/mcp/README.md#streamable-http)
+for the standalone HTTP setup (note: its HTTP transport trusts `X-Actor-Id` and `X-Tenant-Id`
+without a bearer token, so keep it on loopback until
+[#1](https://github.com/esploro-group/bondfoundry/issues/1) is fixed).
 
 ## Install BondFoundry
 
@@ -97,7 +100,8 @@ from anywhere else. Start a new session and run `/bondfoundry:doctor` to check t
 
 | Component | Name | Use |
 |---|---|---|
-| MCP server | `bondfoundry` | `bondfoundry-mcp --mode desk --transport stdio` |
+| MCP server | `bondfoundry` | `bondfoundry-mcp --mode desk --transport stdio` (always available) |
+| MCP server (optional) | `bondfoundry-governed` | `bondfoundry-mcp --mode governed --transport stdio` (when `DATABASE_URL` and `BONDFOUNDRY_ACTOR_ID` are set) |
 | Skill | `bondfoundry:bond-quant-analyst` | Price and risk, pre-trade gate check |
 | Skill | `bondfoundry:credit-risk-analyst` | Spreads, CS01, widening scenarios, concentration |
 | Skill | `bondfoundry:mnpi-compliance-reviewer` | MNPI screen |
@@ -194,6 +198,52 @@ or in `~/.gemini/settings.json`:
 
 As with Cursor, the skills are not loaded; add the Rules section to your `GEMINI.md`.
 
+## Governed MCP server
+
+The plugin defines a second MCP entry, `bondfoundry-governed`, for connecting directly to a
+Postgres-backed BondFoundry stack over stdio (`list_positions`, `create_trade`, `query_audit`,
+and the rest of the governed tool surface).
+
+When `DATABASE_URL` and `BONDFOUNDRY_ACTOR_ID` are unset, `bondfoundry-governed` exits
+immediately with a message naming the missing variable(s), while the stateless `bondfoundry`
+desk server continues to work normally.
+
+Use an **`llm:`** prefix for `BONDFOUNDRY_ACTOR_ID` (for example `llm:claude-code`) rather than
+a `human:` id so the policy gate applies agent rules and routes above-materiality actions to
+human approval instead of treating the agent as a human trader. `BONDFOUNDRY_TENANT_ID`
+defaults to `demo` when omitted.
+
+```sh
+export DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/bondfoundry
+export BONDFOUNDRY_ACTOR_ID=llm:claude-code
+export BONDFOUNDRY_TENANT_ID=demo  # optional; defaults to demo
+uv run alembic -c packages/bondfoundry_engine/alembic.ini upgrade head
+uv run bondfoundry-seed --demo-book
+```
+
+Grant the `llm:` actor a `trader` role on `demo:treasury` in `actor_portfolio_access` if you
+want it to propose trades (without a role, `list_positions` works as a read-only `T0` tool
+while `create_trade` is denied for `INSUFFICIENT_ROLE`):
+
+```sql
+INSERT INTO actors (id, kind, display_name, tenant_id)
+  VALUES ('llm:claude-code', 'llm', 'Claude Code', 'demo')
+  ON CONFLICT (id) DO NOTHING;
+INSERT INTO actor_portfolio_access (actor_id, portfolio_id, role)
+  VALUES ('llm:claude-code', 'demo:treasury', 'trader')
+  ON CONFLICT (actor_id, portfolio_id) DO NOTHING;
+```
+
+With that in place, restart Claude Code (or Codex) with those environment variables set:
+
+1. Ask for `list_positions` on `demo:treasury` — returns the seeded positions (`US912828XH49`,
+   `XS1234567890`, and so on).
+2. Ask to call `create_trade` for `2,000,000` notional (above the default `1,000,000` USD
+   materiality threshold) — returns `requires_human_approval: true` with a signed approval
+   envelope instead of executing.
+3. Call `query_audit` for `actor_id="llm:claude-code"` — shows an `APPROVAL_REQUESTED` row
+   recorded in the hash-chained audit log.
+
 ## Worked example
 
 A headless Claude Code run (`claude -p`, Claude Code 2.1.349) with the plugin loaded from a
@@ -264,4 +314,4 @@ per bp), and tabulated each figure with the tool it came from.
 | `policy_source` is `built-in defaults` | The server found no `config/policy.yaml` in its working directory. Set `BONDFOUNDRY_POLICY_FILE` to your policy file. |
 | Two `bondfoundry` servers inside a clone | The repository's root `.mcp.json` is the plugin's server, so a Claude Code session started inside a clone with the plugin installed can offer it twice. Decline the project server or disable one in `/mcp`. |
 | `--quantlib` cross-check differs from the built-in price | Known for flat yields on bonds longer than a year ([#10](https://github.com/esploro-group/bondfoundry/issues/10)). |
-| You want the governed tools | Run the [governed server](https://github.com/esploro-group/bondfoundry/blob/main/mcp/README.md#streamable-http) over stdio; keep its HTTP transport on loopback until [#1](https://github.com/esploro-group/bondfoundry/issues/1) is fixed. |
+| You want the governed tools | Set `DATABASE_URL` and `BONDFOUNDRY_ACTOR_ID=llm:<your-agent>` (see [Governed MCP server](#governed-mcp-server)) to enable `bondfoundry-governed`, or run `bondfoundry-mcp --mode governed --transport stdio` directly as in [`mcp/README.md`](https://github.com/esploro-group/bondfoundry/blob/main/mcp/README.md#streamable-http). Keep the HTTP transport on loopback until [#1](https://github.com/esploro-group/bondfoundry/issues/1) is fixed. |

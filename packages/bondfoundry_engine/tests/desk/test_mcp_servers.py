@@ -350,11 +350,16 @@ async def test_desk_resources_and_prompts(desk) -> None:
 
 async def test_desk_server_over_stdio_subprocess() -> None:
     """The real console entry point speaks MCP over stdio with nothing else on stdout."""
+    clean_env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("DATABASE_URL", "BONDFOUNDRY_ACTOR_ID", "BONDFOUNDRY_TENANT_ID")
+    }
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "bondfoundry.mcp_server.main", "--mode", "desk"],
         cwd=str(REPO_ROOT),
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        env={**clean_env, "PYTHONUNBUFFERED": "1"},
     )
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         init = await session.initialize()
@@ -422,6 +427,10 @@ async def test_governed_bootstrap_gate_and_audit(monkeypatch) -> None:
     monkeypatch.setattr(gate, "_add_chained", audit)
     compute = Mock(wraps=tools.analytics.bootstrap_curve)
     monkeypatch.setattr(tools.analytics, "bootstrap_curve", compute)
+    monkeypatch.setenv(
+        "BONDFOUNDRY_SESSION_SECRET",
+        "test-only-secret-0123456789abcdef0123456789abcdef",
+    )
     app = FastMCP("test")
     tools.register_tools(app, Mock(spec=PolicyConfig))
     request = {**args, "portfolio_id": "demo"}
@@ -457,3 +466,178 @@ async def test_governed_bootstrap_gate_and_audit(monkeypatch) -> None:
         assert failed.isError and "no solution" in str(failed.content)
         assert audit.await_args.args[1].event_type == gate.AuditEventType.TOOL_FAIL
         session.rollback.assert_awaited_once()
+
+
+async def test_governed_create_trade_llm_actor_routes_to_approval(monkeypatch) -> None:
+    """With an llm: actor holding trader access, above-materiality create_trade routes to HITL."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from bondfoundry.mcp_server import auth, gate, tools
+    from bondfoundry_policy import PolicyReason, SessionAggregateLedger, load_policy_config
+    from mcp.server.fastmcp import FastMCP
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    actor = SimpleNamespace(
+        id="llm:claude-code", kind=SimpleNamespace(value="llm"), tenant_id="demo"
+    )
+    role_row = SimpleNamespace(role=SimpleNamespace(value="trader"))
+    actor_result = MagicMock()
+    actor_result.scalar_one_or_none.return_value = actor
+    role_result = MagicMock()
+    role_result.scalar_one_or_none.return_value = role_row
+    session.execute.side_effect = [actor_result, role_result]
+
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value = session
+    monkeypatch.setattr(tools, "_session_factory", lambda: factory)
+    audit = AsyncMock()
+    monkeypatch.setattr(gate, "_add_chained", audit)
+    ledger = SessionAggregateLedger()
+    monkeypatch.setattr(gate, "default_ledger", lambda: ledger)
+
+    monkeypatch.setenv(
+        "BONDFOUNDRY_SESSION_SECRET",
+        "test-only-secret-0123456789abcdef0123456789abcdef",
+    )
+    app = FastMCP("test")
+    tools.register_tools(app, load_policy_config(REPO_ROOT / "config" / "policy.yaml"))
+    tok_actor = auth.actor_id_var.set("llm:claude-code")
+    tok_tenant = auth.tenant_id_var.set("demo")
+    try:
+        async with create_connected_server_and_client_session(app._mcp_server) as client:
+            res = await client.call_tool(
+                "create_trade",
+                {
+                    "portfolio_id": "demo:treasury",
+                    "isin": "US912828XH49",
+                    "side": "BUY",
+                    "quantity": "2000000",
+                    "price": "96.75",
+                    "trade_date": "2025-06-02",
+                    "rationale": "Duration extension above materiality",
+                },
+            )
+    finally:
+        auth.actor_id_var.reset(tok_actor)
+        auth.tenant_id_var.reset(tok_tenant)
+
+    assert not res.isError and res.structuredContent is not None
+    assert res.structuredContent["requires_human_approval"] is True
+    assert (
+        res.structuredContent["policy_violation"]["reason"]
+        == PolicyReason.MATERIALITY_OVER_THRESHOLD.value
+    )
+    audit.assert_awaited_once()
+    event = audit.await_args.args[1]
+    assert event.actor_id == "llm:claude-code"
+    assert event.event_type == gate.AuditEventType.APPROVAL_REQUESTED
+
+
+async def test_governed_stdio_seeded_postgres_roundtrip() -> None:
+    """Seeded Postgres + llm: actor over governed stdio: list_positions and HITL create_trade."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    url = os.environ.get("DATABASE_URL", "")
+    if not url.startswith("postgresql"):
+        pytest.skip("needs DATABASE_URL pointing at Postgres")
+    sync_url = url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    try:
+        with create_engine(sync_url, connect_args={"connect_timeout": 2}).connect() as conn:
+            conn.execute(text("select 1"))
+    except Exception:
+        pytest.skip("Postgres is not reachable")
+
+    from alembic import command
+    from alembic.config import Config
+    from bondfoundry.models import Actor, ActorKind, ActorPortfolioAccess, PortfolioRole
+    from bondfoundry.scripts.seed import _seed
+
+    engine_dir = REPO_ROOT / "packages" / "bondfoundry_engine"
+    command.upgrade(Config(str(engine_dir / "alembic.ini")), "head")
+    await _seed(demo_book=True)
+
+    async_engine = create_async_engine(
+        sync_url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    )
+    try:
+        async with (
+            async_sessionmaker(async_engine, expire_on_commit=False)() as session,
+            session.begin(),
+        ):
+            if await session.get(Actor, "llm:claude-code") is None:
+                session.add(
+                    Actor(
+                        id="llm:claude-code",
+                        kind=ActorKind.LLM,
+                        display_name="Claude Code",
+                        tenant_id="demo",
+                    )
+                )
+                await session.flush()
+            existing_access = await session.get(
+                ActorPortfolioAccess, ("llm:claude-code", "demo:treasury")
+            )
+            if existing_access is None:
+                session.add(
+                    ActorPortfolioAccess(
+                        actor_id="llm:claude-code",
+                        portfolio_id="demo:treasury",
+                        role=PortfolioRole.TRADER,
+                    )
+                )
+    finally:
+        await async_engine.dispose()
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "bondfoundry.mcp_server.main", "--mode", "governed", "--transport", "stdio"],
+        cwd=str(REPO_ROOT),
+        env={
+            "BONDFOUNDRY_SESSION_SECRET": "test-only-secret-0123456789abcdef0123456789abcdef",
+            **os.environ,
+            "PYTHONUNBUFFERED": "1",
+            "BONDFOUNDRY_ACTOR_ID": "llm:claude-code",
+            "BONDFOUNDRY_TENANT_ID": "demo",
+        },
+    )
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        init = await session.initialize()
+        assert init.serverInfo.name == "bondfoundry-engine"
+
+        def _as_items(res: object) -> list[dict[str, object]]:
+            sc = getattr(res, "structuredContent", None)
+            if isinstance(sc, dict) and isinstance(sc.get("result"), list):
+                return list(sc["result"])
+            parsed = [json.loads(c.text) for c in getattr(res, "content", [])]
+            return parsed[0] if len(parsed) == 1 and isinstance(parsed[0], list) else parsed
+
+        pos_res = await session.call_tool("list_positions", {"portfolio_id": "demo:treasury"})
+        assert not pos_res.isError, pos_res.content
+        positions = _as_items(pos_res)
+        assert len(positions) > 0
+
+        trade_res = await session.call_tool(
+            "create_trade",
+            {
+                "portfolio_id": "demo:treasury",
+                "isin": "US912828XH49",
+                "side": "BUY",
+                "quantity": "2000000",
+                "price": "96.75",
+                "trade_date": "2025-06-02",
+                "rationale": "Plugin governed stdio smoke test",
+            },
+        )
+        assert not trade_res.isError and trade_res.structuredContent is not None
+        assert trade_res.structuredContent["requires_human_approval"] is True
+
+        audit_res = await session.call_tool(
+            "query_audit",
+            {"actor_id": "llm:claude-code", "tool_name": "create_trade", "limit": 5},
+        )
+        assert not audit_res.isError, audit_res.content
+        events = _as_items(audit_res)
+        assert any(e["event_type"] == "APPROVAL_REQUESTED" for e in events), events

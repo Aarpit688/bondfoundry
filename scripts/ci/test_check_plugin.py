@@ -1,9 +1,12 @@
 import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from check_plugin import check_plugin
+from check_plugin import ROOT, check_plugin
 
 
 def _write_minimal_plugin(root: Path, description: str) -> None:
@@ -34,7 +37,15 @@ def _write_minimal_plugin(root: Path, description: str) -> None:
         json.dumps(
             {
                 "mcpServers": {
-                    "bondfoundry": {"command": "bondfoundry-mcp", "args": ["--mode", "desk"]}
+                    "bondfoundry": {"command": "bondfoundry-mcp", "args": ["--mode", "desk"]},
+                    "bondfoundry-governed": {
+                        "command": "sh",
+                        "args": [
+                            "-c",
+                            'test -n "$DATABASE_URL" -a -n "$BONDFOUNDRY_ACTOR_ID"; '
+                            "exec bondfoundry-mcp --mode governed --transport stdio",
+                        ],
+                    },
                 }
             }
         ),
@@ -63,6 +74,64 @@ class CheckPluginTests(unittest.TestCase):
             _write_minimal_plugin(root, '"Valid quoted value: contains colon"')
             errors, _, _ = check_plugin(root)
             self.assertEqual(errors, [])
+
+    def test_repo_plugin_passes_and_governed_entry_requires_env_vars(self) -> None:
+        errors, _, _ = check_plugin(ROOT)
+        self.assertEqual(errors, [])
+
+        mcp = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
+        governed = mcp["mcpServers"]["bondfoundry-governed"]
+        self.assertIn("--mode governed", " ".join(governed["args"]))
+
+        if shutil.which("sh") is None:
+            return
+
+        clean_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("DATABASE_URL", "BONDFOUNDRY_ACTOR_ID", "BONDFOUNDRY_TENANT_ID")
+        }
+        res = subprocess.run(
+            [governed["command"], *governed["args"]],
+            env=clean_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("DATABASE_URL", res.stderr)
+        self.assertIn("BONDFOUNDRY_ACTOR_ID", res.stderr)
+
+        partial = subprocess.run(
+            [governed["command"], *governed["args"]],
+            env={**clean_env, "DATABASE_URL": "postgresql://postgres:postgres@127.0.0.1/demo"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(partial.returncode, 0)
+        self.assertNotIn("missing required environment variable(s): DATABASE_URL", partial.stderr)
+        self.assertIn("BONDFOUNDRY_ACTOR_ID", partial.stderr)
+
+    def test_rejects_missing_or_unchecked_governed_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_minimal_plugin(root, '"Valid description"')
+            mcp_path = root / ".mcp.json"
+            data = json.loads(mcp_path.read_text(encoding="utf-8"))
+            del data["mcpServers"]["bondfoundry-governed"]
+            mcp_path.write_text(json.dumps(data), encoding="utf-8")
+            errors, _, _ = check_plugin(root)
+            self.assertTrue(any("bondfoundry-governed" in err for err in errors), errors)
+
+            data["mcpServers"]["bondfoundry-governed"] = {
+                "command": "bondfoundry-mcp",
+                "args": ["--mode", "governed", "--transport", "stdio"],
+            }
+            mcp_path.write_text(json.dumps(data), encoding="utf-8")
+            errors, _, _ = check_plugin(root)
+            self.assertTrue(any("DATABASE_URL" in err for err in errors), errors)
+            self.assertTrue(any("BONDFOUNDRY_ACTOR_ID" in err for err in errors), errors)
 
 
 if __name__ == "__main__":
