@@ -19,7 +19,7 @@ uv run bondfoundry-desk spreads --coupon 4.25 --maturity 2033-11-15 --clean-pric
   | python3 -c 'import json,sys; d=json.load(sys.stdin); assert (d["g_spread_bp"],d["z_spread_bp"])==("31.7684","30.4517"), d'
 uv run bondfoundry-desk policy --tool create_trade --actor-kind llm --role trader --notional 25000000 --json \
   | python3 -c 'import json,sys; assert json.load(sys.stdin)["decision"]=="RequireHumanApproval"'
-msg="$(uv run bondfoundry-desk fix build --isin US91282CJL54 --side BUY --quantity 5000000 --price 99.5 \
+msg="$(uv run bondfoundry-desk fix build --isin US91282CJL55 --side BUY --quantity 5000000 --price 99.5 \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["fix"])')"
 uv run bondfoundry-desk fix validate "$msg" | python3 -c 'import json,sys; assert json.load(sys.stdin)["valid"]'
 

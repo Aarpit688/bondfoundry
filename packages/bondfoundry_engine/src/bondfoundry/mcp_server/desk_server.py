@@ -602,7 +602,7 @@ def build_desk_app(
         description="Check whether a proposed trade would pass the policy gate, and why.",
     )
     def pre_trade_check_prompt(
-        trade: str = "BUY 25,000,000 US91282CJL54 at 99.10 for demo:treasury",
+        trade: str = "BUY 25,000,000 US91282CJL55 at 99.10 for demo:treasury",
         actor: str = "llm agent",
         role: str = "trader",
     ) -> str:

@@ -32,10 +32,10 @@ SERVER = {
     "args": ["run", "--quiet", "--directory", str(REPO), "bondfoundry-mcp", "--mode", "desk"],
 }
 
-BOND = {"coupon_pct": 4.25, "maturity_date": "2033-11-15", "isin": "US91282CJL54"}
+BOND = {"coupon_pct": 4.25, "maturity_date": "2033-11-15", "isin": "US91282CJL55"}
 
 PROMPT = (
-    "As of 2025-06-02, price the UST 4.25% 15-Nov-2033 (US91282CJL54) at a flat 4.40% yield "
+    "As of 2025-06-02, price the UST 4.25% 15-Nov-2033 (US91282CJL55) at a flat 4.40% yield "
     "and give DV01 for 10mm face. Then check whether an LLM agent with the trader role may book "
     "a 25mm BUY at 99.25 via create_trade, quoting the rule text if not."
 )

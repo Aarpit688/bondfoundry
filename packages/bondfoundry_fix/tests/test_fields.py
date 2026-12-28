@@ -48,6 +48,26 @@ def test_short_isin_rejected():
         validate_new_order_single(msg)
 
 
+@pytest.mark.parametrize("isin", ["US912828N225", "US0378331005"])
+def test_valid_isin_accepted(isin: str):
+    assert validate_new_order_single(_new_order(isin=isin)).isin == isin
+
+
+@pytest.mark.parametrize(
+    ("isin", "reason"),
+    [
+        ("US912828N226", "check digit"),
+        ("us912828n225", "format"),
+        ("12912828N225", "format"),
+        ("            ", "format"),
+    ],
+)
+def test_invalid_isin_rejected(isin: str, reason: str):
+    msg = _new_order(isin=isin)
+    with pytest.raises(FixValidationError, match=rf"not a valid ISIN \({reason}\)"):
+        validate_new_order_single(msg)
+
+
 def test_unknown_field_rejected():
     msg = _new_order()
     msg.append_pair(9999, "smuggled")

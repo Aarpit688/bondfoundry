@@ -196,6 +196,9 @@ Notable changes to BondFoundry. The format follows
   ledger when given only an actor or only a portfolio
   ([#137](https://github.com/esploro-group/bondfoundry/issues/137)).
 - Validate non-negative integer inputs in add_business_days ([#176](https://github.com/esploro-group/bondfoundry/issues/176)).
+- `validate_new_order_single` checks that `Symbol (55)` is a well-formed ISIN with a valid
+  Luhn check digit instead of only a 12-character string
+  ([#247](https://github.com/esploro-group/bondfoundry/issues/247)).
 
 ### Security
 

@@ -36,7 +36,7 @@ DESK_TOOLS = {
     "build_fix_order",
 }
 
-BOND = {"coupon_pct": 4.25, "maturity_date": "2033-11-15", "isin": "US91282CJL54"}
+BOND = {"coupon_pct": 4.25, "maturity_date": "2033-11-15", "isin": "US91282CJL55"}
 
 
 @pytest.fixture
@@ -319,7 +319,7 @@ async def test_desk_policy_and_fix_tools(desk) -> None:
         )
         built = await client.call_tool(
             "build_fix_order",
-            {"isin": "US91282CJL54", "side": "BUY", "quantity": 25000000, "price": 99.1},
+            {"isin": "US91282CJL55", "side": "BUY", "quantity": 25000000, "price": 99.1},
         )
         assert built.structuredContent is not None
         checked = await client.call_tool(

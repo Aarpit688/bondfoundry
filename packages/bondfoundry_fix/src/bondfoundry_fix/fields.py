@@ -8,6 +8,7 @@ schema layer for FIX, analogous to ``mcp_server/schema.py``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -178,6 +179,25 @@ def _amount(value: str, *, tag: int, allow_zero: bool) -> Decimal:
     return amount
 
 
+_ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
+
+
+def _is_valid_isin(value: str) -> bool:
+    """Return True when ``value`` has the ISO 6166 shape and a valid check digit."""
+    if not _ISIN_RE.match(value):
+        return False
+    digits = "".join(str(ord(char) - 55) if char.isalpha() else char for char in value)
+    total = 0
+    for position, char in enumerate(reversed(digits)):
+        digit = int(char)
+        if position % 2 == 1:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
 def validate_new_order_single(msg: simplefix.FixMessage) -> ParsedNewOrder:
     """Strict validation of ``NewOrderSingle (D)``.
 
@@ -238,6 +258,9 @@ def validate_new_order_single(msg: simplefix.FixMessage) -> ParsedNewOrder:
     isin = _require(msg, FixField.Symbol)
     if len(isin) != 12:
         raise FixValidationError(f"Symbol/ISIN must be 12 chars; got {isin!r}")
+    if not _is_valid_isin(isin):
+        reason = "check digit" if _ISIN_RE.match(isin) else "format"
+        raise FixValidationError(f"Symbol {isin!r} is not a valid ISIN ({reason})")
 
     return ParsedNewOrder(
         cl_ord_id=_require(msg, FixField.ClOrdID),
