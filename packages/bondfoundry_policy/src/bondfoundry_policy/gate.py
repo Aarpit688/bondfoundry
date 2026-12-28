@@ -3,7 +3,11 @@
 Every state-changing tool the MCP server exposes routes through
 :func:`evaluate`. The function is intentionally pure: no I/O, no
 side effects, no logging. Side effects (audit-row writes, approval
-persistence) belong to the caller.
+persistence) belong to the caller. The one exception is a blackout
+window: when one is configured and the caller does not pass ``now``,
+the gate reads the current UTC time so a window can close the gate on
+its own. Callers that need a reproducible decision (tests, replay)
+pass ``now`` explicitly.
 
 The decision matrix is the SOX-relevant control. Changing it changes
 the meaning of every audit row produced afterwards — keep the eval
@@ -34,15 +38,27 @@ Decision matrix:
     role != "manager"                                           -> Deny(INSUFFICIENT_ROLE)
     not rationale                                               -> Deny(MISSING_RATIONALE)
                                                                 -> RequireDualHumanApproval(DUAL_HITL)
+
+  Blackout windows (T1 and above, after the tier checks; T0 is never affected)
+    a window covers the tool and portfolio and start <= now < end
+      several windows match -> deny beats require_approval; the first matching
+                               window in config order breaks ties of the same
+                               severity
+      only the stricter outcome survives
+        Deny > RequireDualHumanApproval > RequireHumanApproval > Allow
+      so a tier-check Deny or RequireDualHumanApproval is never downgraded to a
+      blackout's require_approval, and an equal-severity blackout leaves the
+      tier-check outcome and its clause in place
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from bondfoundry_policy.clauses import PolicyClause, PolicyReason
-from bondfoundry_policy.config import PolicyConfig
+from bondfoundry_policy.config import BlackoutEffect, BlackoutWindow, PolicyConfig
 from bondfoundry_policy.thresholds import SessionAggregateLedger
 from bondfoundry_policy.tiers import _TIER_RANK, TOOL_TIER, Tier, TierSource, role_satisfies_tier
 
@@ -167,40 +183,31 @@ def _gate_notional(value: Decimal | None) -> Decimal:
     return abs(value)
 
 
-def evaluate(
-    *,
-    op: OpContext,
-    actor: ActorContext,
-    rationale: str | None,
-    config: PolicyConfig,
-    ledger: SessionAggregateLedger | None = None,
-) -> Decision:
-    """Apply the policy gate.
-
-    ``ledger`` is the session-aggregate materiality ledger; callers that
-    care about split-trade evasion (every T2 caller does) pass one in.
-    Tests and other workflow packages that don't care can omit it; the
-    function stays effectively pure (no I/O) when ledger is None.
-    """
-
-    clauses = config.clauses
+def _resolve_tier(op: OpContext, config: PolicyConfig) -> tuple[Tier, TierSource | None]:
     if op.tool in config.tool_tiers:
-        effective_tier = config.tool_tiers[op.tool]
-        tier_source: TierSource | None = "config"
-    elif op.tool in TOOL_TIER:
+        return config.tool_tiers[op.tool], "config"
+    if op.tool in TOOL_TIER:
         # A caller-supplied tier may raise a built-in tool's tier, never lower it.
         builtin_tier = TOOL_TIER[op.tool]
         effective_tier = (
             op.tier if _TIER_RANK[op.tier] >= _TIER_RANK[builtin_tier] else builtin_tier
         )
-        tier_source = "built-in"
-    else:
-        effective_tier = op.tier
-        tier_source = op.tier_source
+        return effective_tier, "built-in"
+    return op.tier, op.tier_source
 
-    # T0 — read-only always allowed once auth has resolved the actor.
-    if effective_tier is Tier.T0:
-        return Allow(tier_source=tier_source)
+
+def _evaluate_tier_checks(
+    *,
+    op: OpContext,
+    actor: ActorContext,
+    rationale: str | None,
+    config: PolicyConfig,
+    ledger: SessionAggregateLedger | None,
+    effective_tier: Tier,
+    tier_source: TierSource | None,
+) -> Decision:
+    """The tier checks: everything the gate decides before blackout windows."""
+    clauses = config.clauses
 
     # Tools blocked from LLM authorship (per-portfolio + global merged).
     if actor.kind == _LLM and op.tool in config.llm_blocked_for(op.portfolio_id):
@@ -269,6 +276,129 @@ def evaluate(
 
     # Unknown tier — fail closed.
     return Deny(clauses[PolicyReason.INSUFFICIENT_ROLE], tier_source=tier_source)
+
+
+# ---------------------------------------------------------------------------
+# Blackout windows (T1 and above; T0 is never affected)
+# ---------------------------------------------------------------------------
+
+
+def _validate_now(now: object) -> datetime:
+    if not isinstance(now, datetime) or now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError(
+            "evaluate: now must be a timezone-aware datetime (naive timestamps are rejected)"
+        )
+    return now
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _select_blackout(
+    config: PolicyConfig, *, op: OpContext, now: datetime
+) -> BlackoutWindow | None:
+    """Pick the window that applies: deny beats require_approval, then config order."""
+    fallback: BlackoutWindow | None = None
+    for window in config.blackouts:
+        if not window.matches(tool=op.tool, portfolio_id=op.portfolio_id, now=now):
+            continue
+        if window.effect is BlackoutEffect.DENY:
+            return window  # strictest effect; the first matching deny wins
+        if fallback is None:
+            fallback = window  # first matching require_approval in config order
+    return fallback
+
+
+def _blackout_clause(window: BlackoutWindow) -> PolicyClause:
+    effect_text = (
+        "actions are denied"
+        if window.effect is BlackoutEffect.DENY
+        else "actions require human approval"
+    )
+    return PolicyClause(
+        reason=PolicyReason.BLACKOUT,
+        rule_text=(
+            f"Blackout window {window.name!r} is active from {window.start.isoformat()} "
+            f"(inclusive) until {window.end.isoformat()} (exclusive): {effect_text}."
+        ),
+        rule_source=window.rule_source,
+    )
+
+
+def _apply_blackouts(
+    decision: Decision,
+    *,
+    op: OpContext,
+    config: PolicyConfig,
+    now: datetime,
+    tier_source: TierSource | None,
+) -> Decision:
+    """Merge the selected blackout into the tier-check outcome; only stricter wins."""
+    window = _select_blackout(config, op=op, now=now)
+    if window is None:
+        return decision
+    if window.effect is BlackoutEffect.DENY:
+        if isinstance(decision, Deny):
+            return decision  # equal severity: keep the tier-check clause
+        return Deny(_blackout_clause(window), tier_source=tier_source)
+    # require_approval: never downgrade an existing approval requirement or denial.
+    if not isinstance(decision, Allow):
+        return decision
+    return RequireHumanApproval(_blackout_clause(window), tier_source=tier_source)
+
+
+def evaluate(
+    *,
+    op: OpContext,
+    actor: ActorContext,
+    rationale: str | None,
+    config: PolicyConfig,
+    ledger: SessionAggregateLedger | None = None,
+    now: datetime | None = None,
+) -> Decision:
+    """Apply the policy gate.
+
+    ``ledger`` is the session-aggregate materiality ledger; callers that
+    care about split-trade evasion (every T2 caller does) pass one in.
+    Tests and other workflow packages that don't care can omit it; the
+    function stays effectively pure (no I/O) when ledger is None.
+
+    ``now`` is the instant checked against any configured ``blackouts:``
+    windows; it must be timezone-aware (a naive datetime raises
+    ``ValueError``). When omitted, the current UTC time is read — and only
+    when at least one blackout window is configured, so the gate still
+    never touches a clock for policies without windows. T0 reads stay
+    ``Allow`` whatever the windows say.
+    """
+    if now is not None:
+        _validate_now(now)
+
+    effective_tier, tier_source = _resolve_tier(op, config)
+
+    # T0 — read-only always allowed once auth has resolved the actor.
+    if effective_tier is Tier.T0:
+        return Allow(tier_source=tier_source)
+
+    decision = _evaluate_tier_checks(
+        op=op,
+        actor=actor,
+        rationale=rationale,
+        config=config,
+        ledger=ledger,
+        effective_tier=effective_tier,
+        tier_source=tier_source,
+    )
+
+    if not config.blackouts:
+        return decision
+    return _apply_blackouts(
+        decision,
+        op=op,
+        config=config,
+        now=now if now is not None else _utcnow(),
+        tier_source=tier_source,
+    )
 
 
 __all__ = [

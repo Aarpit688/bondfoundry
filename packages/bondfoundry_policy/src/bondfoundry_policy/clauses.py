@@ -34,6 +34,9 @@ class PolicyReason(str, Enum):
     # Rationale capture
     MISSING_RATIONALE = "MISSING_RATIONALE"
 
+    # Time-window blackout
+    BLACKOUT = "BLACKOUT"
+
 
 @dataclass(frozen=True)
 class PolicyClause:
@@ -91,6 +94,13 @@ DEFAULT_CLAUSE_TEXT: dict[PolicyReason, str] = {
     PolicyReason.MISSING_RATIONALE: (
         "Above-materiality and destructive actions require a recorded "
         "rationale captured in the audit trail."
+    ),
+    # Blackout decisions quote the window's own name and timestamps in the
+    # rule text; this entry is the generic fallback carried in
+    # ``config.clauses`` and overridable under ``clauses.BLACKOUT``.
+    PolicyReason.BLACKOUT: (
+        "Action falls inside a policy blackout window. No new risk is allowed "
+        "between the window's start (inclusive) and end (exclusive)."
     ),
 }
 

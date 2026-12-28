@@ -30,6 +30,12 @@ Notable changes to BondFoundry. The format follows
   ([#117](https://github.com/esploro-group/bondfoundry/issues/117)).
 - Added tests for the 30/360 and 30E/360 month-end day-count rules
   ([#19](https://github.com/esploro-group/bondfoundry/issues/19)).
+- Time-window `blackouts:` clause in the policy gate (`PolicyConfig.blackouts`,
+  `BlackoutWindow`, `BlackoutEffect`, `PolicyReason.BLACKOUT`, `evaluate(..., now=...)`): blocks or
+  holds T1+ actions during `[start, end)` with the window's name in the rule text, keeps the stricter
+  of the tier-check and blackout outcomes, never blocks T0, and rejects `[]`, unknown effects, naive
+  timestamps and `start >= end` at load time
+  ([#148](https://github.com/esploro-group/bondfoundry/issues/148)).
 
 ### Changed
 

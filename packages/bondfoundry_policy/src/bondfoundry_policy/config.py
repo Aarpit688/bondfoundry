@@ -13,7 +13,9 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from decimal import Decimal
+from enum import Enum
 from pathlib import Path
 
 import yaml
@@ -33,6 +35,46 @@ from bondfoundry_policy.tiers import (
 )
 
 
+class BlackoutEffect(str, Enum):
+    """How a matching blackout window changes the gate decision."""
+
+    DENY = "deny"
+    REQUIRE_APPROVAL = "require_approval"
+
+
+@dataclass(frozen=True)
+class BlackoutWindow:
+    """A time window in which new risk on matching actions is blocked or held.
+
+    The window is ``[start, end)`` — start inclusive, end exclusive. Both
+    endpoints are timezone-aware datetimes; instants compare correctly across
+    offsets. ``tools`` / ``portfolios`` of ``None`` mean "every tool" /
+    "every portfolio" (the YAML key was omitted or set to ``*``).
+    """
+
+    name: str
+    start: datetime
+    end: datetime
+    effect: BlackoutEffect
+    tools: frozenset[str] | None = None
+    portfolios: frozenset[str] | None = None
+    rule_source: str = "policy.yaml#/blackouts"
+
+    def is_active(self, now: datetime) -> bool:
+        """True while ``start <= now < end``."""
+        return self.start <= now < self.end
+
+    def matches(self, *, tool: str, portfolio_id: str | None, now: datetime) -> bool:
+        """True when the window is active at ``now`` and covers this tool/portfolio."""
+        if not self.is_active(now):
+            return False
+        if self.tools is not None and tool not in self.tools:
+            return False
+        if self.portfolios is None:
+            return True
+        return portfolio_id is not None and portfolio_id in self.portfolios
+
+
 @dataclass(frozen=True)
 class PolicyConfig:
     """Static policy parameters resolved at startup."""
@@ -45,6 +87,7 @@ class PolicyConfig:
     portfolio_llm_blocked_tools: dict[str, frozenset[str]] = field(default_factory=dict)
     clauses: dict[PolicyReason, PolicyClause] = field(default_factory=default_clauses)
     tool_tiers: dict[str, Tier] = field(default_factory=dict)
+    blackouts: tuple[BlackoutWindow, ...] = ()
     policy_sha256: str | None = None
 
     def register_tools(self, tools: Mapping[str, Tier | str]) -> PolicyConfig:
@@ -100,6 +143,108 @@ def _tool_set(value: object, where: str) -> frozenset[str]:
     raise ValueError(f"policy.yaml: {where} must be a tool name or a list of tool names")
 
 
+_BLACKOUT_KEYS = frozenset({"name", "start", "end", "tools", "portfolios", "effect"})
+_BLACKOUT_EFFECTS = tuple(effect.value for effect in BlackoutEffect)
+
+
+def _blackout_selector(value: object, where: str) -> frozenset[str] | None:
+    """Parse a blackout's ``tools`` / ``portfolios`` selector.
+
+    Omitted, ``None``, ``*`` or ``[*]`` mean "all" and return ``None``. An
+    explicit empty list is rejected so a typo cannot silently widen the rule,
+    and ``[]`` stays distinct from an omitted key.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+        items = value
+    else:
+        raise ValueError(f"policy.yaml: {where} must be a name, a list of names, or '*'")
+    if not items:
+        raise ValueError(
+            f"policy.yaml: {where} must not be an empty list; omit it or use '*' for all"
+        )
+    for item in items:
+        if not item.strip():
+            raise ValueError(f"policy.yaml: {where} entries must be non-empty strings")
+    if "*" in items:
+        return None
+    return frozenset(items)
+
+
+def _blackout_timestamp(value: object, where: str) -> datetime:
+    """Parse a timezone-aware ISO-8601 timestamp; naive values are rejected."""
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(
+                f"policy.yaml: {where} must be an ISO-8601 timestamp with a timezone offset"
+            ) from exc
+    else:
+        raise ValueError(
+            f"policy.yaml: {where} must be an ISO-8601 timestamp with a timezone offset"
+        )
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(
+            f"policy.yaml: {where} must include a timezone offset (naive timestamps are rejected)"
+        )
+    return parsed
+
+
+def _parse_blackouts(section: object) -> tuple[BlackoutWindow, ...]:
+    """Parse the ``blackouts:`` list of time-window entries."""
+    if section is None:
+        return ()
+    if not isinstance(section, list):
+        raise ValueError("policy.yaml: blackouts must be a list of window entries")
+    windows: list[BlackoutWindow] = []
+    for index, entry in enumerate(section):
+        where = f"blackouts[{index}]"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"policy.yaml: {where} must be a mapping")
+        unknown = sorted(set(entry) - _BLACKOUT_KEYS)
+        if unknown:
+            raise ValueError(
+                f"policy.yaml: {where} has unknown key(s) {unknown}; "
+                f"allowed keys: {sorted(_BLACKOUT_KEYS)}"
+            )
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"policy.yaml: {where}.name must be a non-empty string")
+        if "start" not in entry or "end" not in entry:
+            raise ValueError(f"policy.yaml: {where} must define both start and end")
+        start = _blackout_timestamp(entry["start"], f"{where}.start")
+        end = _blackout_timestamp(entry["end"], f"{where}.end")
+        if start >= end:
+            raise ValueError(
+                f"policy.yaml: {where} start must be before end "
+                f"(got {start.isoformat()} >= {end.isoformat()})"
+            )
+        effect_raw = entry.get("effect")
+        if not isinstance(effect_raw, str) or effect_raw not in _BLACKOUT_EFFECTS:
+            raise ValueError(
+                f"policy.yaml: {where}.effect must be one of {list(_BLACKOUT_EFFECTS)}; "
+                f"got {effect_raw!r}"
+            )
+        windows.append(
+            BlackoutWindow(
+                name=name.strip(),
+                start=start,
+                end=end,
+                effect=BlackoutEffect(effect_raw),
+                tools=_blackout_selector(entry.get("tools"), f"{where}.tools"),
+                portfolios=_blackout_selector(entry.get("portfolios"), f"{where}.portfolios"),
+                rule_source=f"policy.yaml#/blackouts/{index}",
+            )
+        )
+    return tuple(windows)
+
+
 def load_policy_config(path: Path) -> PolicyConfig:
     """Load + parse ``config/policy.yaml``.
 
@@ -117,6 +262,13 @@ def load_policy_config(path: Path) -> PolicyConfig:
       MATERIALITY_OVER_THRESHOLD:
         rule_text: "Notional exceeds materiality; HITL required."
         rule_source: "policy.yaml#/clauses/MATERIALITY_OVER_THRESHOLD"
+    blackouts:
+      - name: FOMC 2027-01
+        start: 2027-01-27T18:00:00Z
+        end: 2027-01-28T20:00:00Z
+        tools: [create_trade]
+        portfolios: ["*"]
+        effect: deny
     ```
 
     Missing top-level fields fall back to defaults. Missing clause text
@@ -163,6 +315,8 @@ def load_policy_config(path: Path) -> PolicyConfig:
         raise ValueError("policy.yaml: tool_tiers must be a mapping of tool_name -> tier")
     tool_tiers = validate_tool_tiers(raw_tool_tiers or {})
 
+    blackouts = _parse_blackouts(raw.get("blackouts"))
+
     return PolicyConfig(
         materiality_usd=materiality,
         require_rationale_above_usd=rationale,
@@ -172,8 +326,9 @@ def load_policy_config(path: Path) -> PolicyConfig:
         portfolio_llm_blocked_tools=pf_blocked,
         clauses=clauses,
         tool_tiers=tool_tiers,
+        blackouts=blackouts,
         policy_sha256=policy_sha256,
     )
 
 
-__all__ = ["PolicyConfig", "load_policy_config"]
+__all__ = ["BlackoutEffect", "BlackoutWindow", "PolicyConfig", "load_policy_config"]

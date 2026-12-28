@@ -20,6 +20,18 @@ portfolios:
   #   require_rationale_above_usd: 50000
   #   llm_blocked_tools: [create_trade]
 
+# ---- Time-window blackouts (optional) --------------------------------
+# Blocks (or holds) T1+ actions while the gate's clock is inside the window
+# [start, end) — start inclusive, end exclusive. T0 reads are never blocked.
+# Timestamps must be timezone-aware ISO-8601; omitted or "*" selectors mean all.
+# blackouts:
+#   - name: FOMC 2027-01
+#     start: 2027-01-27T18:00:00Z
+#     end: 2027-01-28T20:00:00Z
+#     tools: [create_trade]
+#     portfolios: ["*"]
+#     effect: deny            # or require_approval
+
 # ---- Clause text (verbatim — quoted on every audit row) --------------
 # Override any of the defaults from
 # bondfoundry_policy/clauses.py:DEFAULT_CLAUSE_TEXT here. Each entry's

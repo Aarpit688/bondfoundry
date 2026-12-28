@@ -13,7 +13,12 @@ from bondfoundry_policy.catalog import (
     uncovered_tools,
 )
 from bondfoundry_policy.clauses import PolicyClause, PolicyReason
-from bondfoundry_policy.config import PolicyConfig, load_policy_config
+from bondfoundry_policy.config import (
+    BlackoutEffect,
+    BlackoutWindow,
+    PolicyConfig,
+    load_policy_config,
+)
 from bondfoundry_policy.envelope import (
     is_signed_approval_envelope,
     sign_envelope,
@@ -61,6 +66,8 @@ __all__ = [
     "ActorContext",
     "Allow",
     "AuditTier",
+    "BlackoutEffect",
+    "BlackoutWindow",
     "Decision",
     "Deny",
     "EvidenceClass",

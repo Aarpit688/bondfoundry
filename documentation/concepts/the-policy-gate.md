@@ -7,7 +7,10 @@ description: The policy gate is BondFoundry's single chokepoint for governed act
 Every state-changing tool the BondFoundry MCP server exposes routes
 through one function: `bondfoundry_policy.evaluate`. The function is
 pure — no I/O, no side effects, no logging — so the audit trail it
-produces is reproducible from `(op, actor, rationale, config)` alone.
+produces is reproducible from `(op, actor, rationale, config, now)`
+alone. (When a blackout window is configured and the caller omits
+`now`, the gate reads the current UTC time so the window can close the
+gate on its own; pass `now` explicitly for replay and tests.)
 
 ## Decision matrix
 
@@ -58,6 +61,38 @@ Every decision returns a `PolicyClause` with:
 The audit log writes those three fields on every blocked or routed
 action. An external auditor replaying the audit trail sees the rule
 that fired the decision verbatim — not a translated paraphrase.
+
+## Time-window blackouts
+
+A `blackouts:` entry says "no new risk between these times" — around a
+central bank announcement, an index rebalance, a month-end close or an
+issuer's results. It is a pre-trade control enforced by the same gate,
+not a separate switch.
+
+```yaml
+blackouts:
+  - name: FOMC 2027-01
+    start: 2027-01-27T18:00:00Z
+    end: 2027-01-28T20:00:00Z
+    tools: [create_trade]
+    portfolios: ["*"]
+    effect: deny        # or require_approval
+```
+
+- The window is `[start, end)` — start inclusive, end exclusive. Both
+  endpoints must be timezone-aware; naive timestamps are rejected.
+- `tools` / `portfolios` omitted, or `*` (also `[*]`), mean all. An
+  explicit `[]` is rejected at load time so a typo cannot silently widen
+  the rule.
+- T0 reads are never blocked. For T1 and above the tier checks run first
+  and the blackout is merged on top: only the stricter result survives
+  (`Deny > RequireDualHumanApproval > RequireHumanApproval > Allow`), so
+  the blackout never downgrades a denial or a dual approval.
+- When several windows match, `deny` beats `require_approval`; the first
+  matching window in configuration order breaks ties of the same
+  severity.
+- A matched window cites `PolicyReason.BLACKOUT` with the window's name
+  and timestamps in `rule_text`, and `rule_source: policy.yaml#/blackouts/<i>`.
 
 ## What the gate doesn't do
 
