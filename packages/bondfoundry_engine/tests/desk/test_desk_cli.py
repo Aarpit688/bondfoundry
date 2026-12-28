@@ -19,6 +19,11 @@ def _error(argv: list[str], capsys: pytest.CaptureFixture[str]) -> str:
     return captured.err
 
 
+def test_fix_validate_shows_non_ascii_character(capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["fix", "validate", "8=FIX.4.4|9=5|35=D|11=ORDé|10=000|"])
+    assert "'é' at position 25" in capsys.readouterr().out
+
+
 def test_unknown_policy_tool(capsys: pytest.CaptureFixture[str]) -> None:
     error = _error(["policy", "--tool", "creat_trade", "--actor-kind", "llm"], capsys)
     assert "creat_trade" in error and "create_trade" in error

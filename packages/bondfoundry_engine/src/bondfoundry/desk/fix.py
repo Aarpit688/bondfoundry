@@ -65,6 +65,14 @@ def validate_new_order(raw: str, materiality_usd: Decimal | None = None) -> dict
     """Validate a FIX 4.4 NewOrderSingle exactly as the BondFoundry acceptor does."""
     from bondfoundry_fix.fields import FixValidationError, validate_new_order_single
 
+    if not raw.isascii():
+        pos = next(i for i, char in enumerate(raw) if not char.isascii())
+        return {
+            "valid": False,
+            "reject": "BusinessMessageReject (35=j)",
+            "reason": f"FIX messages must be ASCII. Found {raw[pos]!r} at position {pos}.",
+        }
+
     text = _normalise(raw)
     try:
         msg = _parse(text)

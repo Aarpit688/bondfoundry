@@ -74,4 +74,6 @@ uv run bondfoundry-desk fix validate '8=FIX.4.4|35=D|...'
 ```
 
 `fix validate` accepts SOH, `|` or `^` delimiters and shows the notional the gateway
-would pass to the policy gate. See [OMS: FIX](oms-fix.md) for the acceptor itself.
+would pass to the policy gate. If the message contains non-ASCII characters, the rejection
+names the first one and gives its position, counting from zero in the original input.
+See [OMS: FIX](oms-fix.md) for the acceptor itself.

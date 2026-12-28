@@ -381,7 +381,7 @@ def cmd_fix(args: argparse.Namespace) -> None:
             _decimal(args.price, "--price") if args.price is not None else None,
             cl_ord_id=args.cl_ord_id,
         )
-    print(json.dumps(res, indent=2))
+    print(json.dumps(res, indent=2, ensure_ascii=False))
 
 
 def _parser() -> argparse.ArgumentParser:

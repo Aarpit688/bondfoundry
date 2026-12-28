@@ -416,6 +416,18 @@ class TestFix:
         assert res["valid"] is False
         assert "unexpected tag 9999" in res["reason"]
 
+    def test_rejects_first_non_ascii_character(self) -> None:
+        built = fix.build_new_order("US91282CJL55", "BUY", D("1000000"), D("101"))
+        message = built["fix"].replace("ORD-1", "ORDéñ")
+
+        res = fix.validate_new_order(message)
+
+        assert res["valid"] is False
+        assert res["reject"] == "BusinessMessageReject (35=j)"
+        assert "ASCII" in res["reason"]
+        assert f"'é' at position {message.index('é')}" in res["reason"]
+        assert "codec" not in res["reason"]
+
     def test_bad_checksum_and_body_length_are_dropped(self) -> None:
         built = fix.build_new_order("US91282CJL55", "SELL", D("1000000"), D("101"))["fix"]
         edited = built.replace("|38=1000000|", "|38=2000000|")
