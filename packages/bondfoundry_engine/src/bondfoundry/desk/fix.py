@@ -138,6 +138,15 @@ def build_new_order(
     seq_num: int = 2,
 ) -> dict[str, Any]:
     """Build a well-formed FIX 4.4 NewOrderSingle (useful for tests and the simulator)."""
+    from bondfoundry_fix.fields import _is_valid_isin
+
+    if not quantity.is_finite() or quantity <= 0:
+        raise ValueError(f"--quantity must be a finite number greater than zero, got {quantity!r}")
+    if price is not None and (not price.is_finite() or price < 0):
+        raise ValueError(f"--price must be a finite number zero or more, got {price!r}")
+    if not _is_valid_isin(isin):
+        raise ValueError(f"--isin must be a valid 12-character ISIN, got {isin!r}")
+
     import simplefix
 
     now = datetime.now(tz=UTC).strftime("%Y%m%d-%H:%M:%S.%f")[:-3]

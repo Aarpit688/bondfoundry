@@ -62,6 +62,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- `bondfoundry-desk fix build` rejects a zero, negative or non-finite quantity, a negative or non-finite price and an invalid ISIN, instead of building an order `fix validate` rejects ([#277](https://github.com/esploro-group/bondfoundry/issues/277)).
 - `bondfoundry-desk fix validate` now reports the first non-ASCII character and its position
   instead of a Python codec error (#278).
 - `bondfoundry-desk batch`: `--out` with an unsupported extension (such as `.xls` or `.txt`) is rejected before pricing, instead of silently writing CSV ([#275](https://github.com/esploro-group/bondfoundry/issues/275)).

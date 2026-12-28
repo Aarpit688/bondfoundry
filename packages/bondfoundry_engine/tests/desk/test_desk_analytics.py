@@ -441,6 +441,24 @@ class TestFix:
         res = fix.validate_new_order("hello world, not fix")
         assert res["valid"] is False
 
+    @pytest.mark.parametrize(
+        ("isin", "quantity", "price", "expected_flag"),
+        [
+            ("US91282CJL55", D("0"), D("99.10"), "--quantity"),
+            ("US91282CJL55", D("-5"), D("99.10"), "--quantity"),
+            ("US91282CJL55", D("NaN"), D("99.10"), "--quantity"),
+            ("US91282CJL55", D("100"), D("-1"), "--price"),
+            ("US91282CJL55", D("100"), D("Infinity"), "--price"),
+            ("US91282CJL56", D("100"), D("99.10"), "--isin"),
+            ("BAD", D("100"), None, "--isin"),
+        ],
+    )
+    def test_build_rejects_invalid_inputs(
+        self, isin: str, quantity: D, price: D | None, expected_flag: str
+    ) -> None:
+        with pytest.raises(ValueError, match=expected_flag):
+            fix.build_new_order(isin, "BUY", quantity, price)
+
 
 @pytest.mark.parametrize(
     ("column", "value"),
