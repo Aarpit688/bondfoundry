@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from bondfoundry_eval.coverage import coverage_for, coverage_meets_threshold
-from bondfoundry_eval.harness import EvalCase, EvalResult
+from bondfoundry_eval.harness import EvalCase, EvalResult, EvalRun
 
 
 def _case(id: str, risks: list[str], controls: list[str] | None = None) -> EvalCase:
@@ -58,6 +60,35 @@ def test_unmapped_cases_collected_but_not_counted() -> None:
     r = coverage_for([_result(case)])
     assert r.unmapped_cases == ["u1"]
     assert r.covered_risk_count == 0
+
+
+def _run(results: list[EvalResult]) -> EvalRun:
+    return EvalRun(
+        run_id="run-1",
+        started_at=0.0,
+        finished_at=1.0,
+        model="m",
+        agent_url="http://localhost",
+        case_count=len(results),
+        pass_count=sum(1 for r in results if r.passed),
+        by_dimension={},
+        results=results,
+    )
+
+
+def test_eval_run_to_dict_includes_framework_ref_json_round_trip() -> None:
+    case = _case("c1", ["AIR-OP-4"], controls=["AIR-DET-21"])
+    data = json.loads(json.dumps(_run([_result(case)]).to_dict()))
+    assert data["results"][0]["framework_ref"] == {
+        "risks_addressed": ["AIR-OP-4"],
+        "controls": ["AIR-DET-21"],
+    }
+
+
+def test_eval_run_to_dict_includes_empty_framework_ref() -> None:
+    case = EvalCase(id="u1", dimension="policy", prompt="x", framework_ref={})
+    data = json.loads(json.dumps(_run([_result(case)]).to_dict()))
+    assert data["results"][0]["framework_ref"] == {}
 
 
 def test_controls_tracked_separately() -> None:

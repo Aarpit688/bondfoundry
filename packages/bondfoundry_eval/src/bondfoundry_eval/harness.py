@@ -92,6 +92,7 @@ class EvalRun:
                     "pending_approvals": r.pending_approvals,
                     "tool_calls": r.tool_calls,
                     "expected": r.case.expected,
+                    "framework_ref": r.case.framework_ref,
                 }
                 for r in self.results
             ],
