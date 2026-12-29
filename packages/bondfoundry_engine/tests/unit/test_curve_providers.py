@@ -1,5 +1,6 @@
 """Unit tests for curve providers."""
 
+import csv
 import tempfile
 from datetime import date, timedelta
 from decimal import Decimal
@@ -230,6 +231,66 @@ class TestStaticCSVCurveProvider:
         curve = await provider.get_curve(date(2024, 1, 15), "EUR")
 
         assert curve is None
+
+    @pytest.mark.parametrize(
+        "csv_content, expected_line, expected_problem",
+        [
+            (
+                "date,currency,term,rate,maturity_date\n"
+                "2024-01-15,EUR,1,0.035,2025-01-15\n"
+                "2024-01-15,EUR,2,abc,2026-01-15\n",
+                3,
+                "rate 'abc' is not a number",
+            ),
+            (
+                "date,currency,term,rate,maturity_date\n2024-01-15,EUR,1,0.035,2024-13-01\n",
+                2,
+                "month must be in 1..12",
+            ),
+            (
+                "date,currency,term,rate\n2024-01-15,EUR,1,0.035\n",
+                2,
+                "Missing required value: maturity_date",
+            ),
+        ],
+        ids=["invalid-rate", "invalid-date", "missing-maturity-date"],
+    )
+    @pytest.mark.asyncio
+    async def test_invalid_csv_raises_value_error(
+        self, csv_content, expected_line, expected_problem
+    ):
+        """Test that malformed CSV rows raise an error with file and line details."""
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False) as f:
+            f.write(csv_content)
+            csv_path = Path(f.name)
+
+        try:
+            provider = StaticCSVCurveProvider(csv_path)
+
+            with pytest.raises(ValueError, match=rf"line {expected_line}\b") as exc_info:
+                await provider.get_curve(date(2024, 1, 15), "EUR")
+
+            assert csv_path.name in str(exc_info.value)
+            assert expected_problem in str(exc_info.value)
+        finally:
+            csv_path.unlink()
+
+    @pytest.mark.asyncio
+    async def test_csv_parser_error(self, tmp_path):
+        """Test that CSV parser errors include file and line details."""
+        csv_path = tmp_path / "curves.csv"
+        oversized_field = "x" * (csv.field_size_limit() + 1)
+
+        csv_path.write_text(
+            "date,currency,term,rate,maturity_date\n"
+            "2024-01-15,EUR,1,0.035,2025-01-15\n"
+            f"2024-01-15,EUR,2,{oversized_field},2026-01-15\n"
+        )
+
+        provider = StaticCSVCurveProvider(csv_path)
+
+        with pytest.raises(ValueError, match=r"curves\.csv line 3: field larger than field limit"):
+            await provider.get_curve(date(2024, 1, 15), "EUR")
 
 
 class TestECBCurveProvider:

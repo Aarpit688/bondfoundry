@@ -323,23 +323,44 @@ class StaticCSVCurveProvider(BaseCurveProvider):
         try:
             with open(self.csv_path) as f:
                 reader = csv.DictReader(f)
-                for row in reader:
-                    currency = row["currency"]
-                    date_str = row["date"]
+                required_fields = ("currency", "date", "rate", "term", "maturity_date")
 
-                    if currency not in points_by_curve:
-                        points_by_curve[currency] = {}
-                    if date_str not in points_by_curve[currency]:
-                        points_by_curve[currency][date_str] = []
+                try:
+                    for row in reader:
+                        for field in required_fields:
+                            if row.get(field) in (None, ""):
+                                raise ValueError(f"Missing required value: {field}")
 
-                    point = CurvePoint(
-                        term=Decimal(row["term"]),
-                        rate=Decimal(row["rate"]),
-                        maturity_date=date.fromisoformat(row["maturity_date"]),
-                    )
-                    points_by_curve[currency][date_str].append(point)
+                        currency = row["currency"]
+                        date_str = row["date"]
+                        date.fromisoformat(date_str)
 
-            # Convert to YieldCurve objects
+                        try:
+                            rate = Decimal(row["rate"])
+                        except InvalidOperation as e:
+                            raise ValueError(f"rate {row['rate']!r} is not a number") from e
+
+                        point = CurvePoint(
+                            term=Decimal(row["term"]),
+                            rate=rate,
+                            maturity_date=date.fromisoformat(row["maturity_date"]),
+                        )
+
+                        if currency not in points_by_curve:
+                            points_by_curve[currency] = {}
+
+                        if date_str not in points_by_curve[currency]:
+                            points_by_curve[currency][date_str] = []
+
+                        points_by_curve[currency][date_str].append(point)
+
+                except csv.Error as e:
+                    raise ValueError(
+                        f"{self.csv_path.name} line {reader.reader.line_num}: {e}"
+                    ) from e
+                except (KeyError, InvalidOperation, ValueError) as e:
+                    raise ValueError(f"{self.csv_path.name} line {reader.line_num}: {e}") from e
+
             for currency, dates in points_by_curve.items():
                 self._curves[currency] = {}
                 for date_str, points in dates.items():
@@ -354,8 +375,8 @@ class StaticCSVCurveProvider(BaseCurveProvider):
                 f"Loaded {sum(len(d) for d in self._curves.values())} curves from {self.csv_path}"
             )
 
-        except Exception as e:
-            logger.error(f"Error loading CSV curves: {e}")
+        except OSError as e:
+            logger.error(f"Error reading CSV file {self.csv_path}: {e}")
 
         self._loaded = True
 

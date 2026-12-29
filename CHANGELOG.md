@@ -224,6 +224,7 @@ Notable changes to BondFoundry. The format follows
 - `validate_new_order_single` checks that `Symbol (55)` is a well-formed ISIN with a valid
   Luhn check digit instead of only a 12-character string
   ([#247](https://github.com/esploro-group/bondfoundry/issues/247)).
+- StaticCSVCurveProvider raises an error naming the file and line for a bad row, instead of logging and dropping every curve in the file(#284)
 
 ### Security
 
