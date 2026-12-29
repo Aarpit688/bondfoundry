@@ -109,7 +109,11 @@ def run_batch(
     import pandas as pd
 
     suffix = positions.suffix.lower()
-    if suffix in (".xlsx", ".xls"):
+    if suffix == ".xls":
+        raise ValueError(
+            f"{positions}: the old .xls format is not supported; save the file as .xlsx or .csv"
+        )
+    if suffix == ".xlsx":
         df = pd.read_excel(positions, dtype={"isin": str})
     elif suffix == ".parquet":
         df = pd.read_parquet(positions)

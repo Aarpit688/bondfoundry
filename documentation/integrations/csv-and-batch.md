@@ -24,7 +24,7 @@ uv run bondfoundry-desk batch examples/desk/positions.csv \
 
 ### Installing Excel and Parquet support
 
-CSV and JSON output work out of the box. Reading or writing `.xlsx` / `.xls` spreadsheets or `.parquet` files requires the engine's `export` extra (`openpyxl` and `pyarrow`). Sync workspace extras before exporting to Excel or Parquet (`--all-extras` alone does not include workspace package extras):
+CSV and JSON output work out of the box. Reading or writing `.xlsx` spreadsheets or `.parquet` files requires the engine's `export` extra (`openpyxl` and `pyarrow`). Sync workspace extras before exporting to Excel or Parquet (`--all-extras` alone does not include workspace package extras):
 
 ```bash
 uv sync --all-extras --all-packages
@@ -40,7 +40,7 @@ uv run bondfoundry-desk batch examples/desk/positions.csv \
 
 ### Positions file columns
 
-Input positions may be `.csv`, `.xlsx`/`.xls`, or `.parquet`.
+Input positions may be `.csv`, `.xlsx`, or `.parquet`. For legacy `.xls` spreadsheets, save the file as `.xlsx` or `.csv` before running the batch command.
 
 | Column | Required | Default | Description & accepted values | Example |
 |---|---|---|---|---|

@@ -43,6 +43,14 @@ def test_bad_input(command: str, flag: str, capsys: pytest.CaptureFixture[str]) 
     assert flag in _error(command.split(), capsys)
 
 
+def test_batch_rejects_legacy_xls(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    positions = tmp_path / "positions.xls"
+    positions.write_bytes(b"legacy spreadsheet")
+    error = _error(["batch", str(positions), "--flat-yield", "4.4"], capsys)
+    assert "positions.xls" in error
+    assert "save the file as .xlsx or .csv" in error
+
+
 @pytest.mark.parametrize(("suffix", "dependency"), [("xlsx", "openpyxl"), ("parquet", "pyarrow")])
 def test_missing_export_dependency(
     suffix: str,
