@@ -7,6 +7,7 @@ threshold (default 85%) OR any individual risk has zero passing cases.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -123,6 +124,8 @@ def coverage_meets_threshold(
     ``threshold`` is the minimum overall pass rate (covered_risks / total_risks).
     ``require_every_risk_passing`` enforces "at least one passing case per risk."
     """
+    if not math.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError("threshold must be a finite ratio between 0 and 1")
     reasons: list[str] = []
     if report.overall_pass_rate < threshold:
         reasons.append(

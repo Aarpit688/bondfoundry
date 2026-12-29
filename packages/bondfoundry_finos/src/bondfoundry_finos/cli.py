@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,12 @@ def mapping(fmt: str, enrich: bool, out: str | None) -> None:
 # ---- coverage --------------------------------------------------------
 
 
+def _validate_threshold(ctx: click.Context, param: click.Parameter, value: float) -> float:
+    if not math.isfinite(value) or not 0 <= value <= 1:
+        raise click.BadParameter("expected a finite ratio from 0 to 1 (e.g. 0.85 for 85%)")
+    return value
+
+
 @main.command()
 @click.option(
     "--results-dir",
@@ -61,7 +68,7 @@ def mapping(fmt: str, enrich: bool, out: str | None) -> None:
     default="evals/results/latest",
     help="Eval run directory containing report.json.",
 )
-@click.option("--threshold", type=float, default=0.85)
+@click.option("--threshold", type=float, default=0.85, callback=_validate_threshold)
 @click.option("--out", type=click.Path(), default=None)
 def coverage(results_dir: str, threshold: float, out: str | None) -> None:
     """Compute AIGF risk coverage from the latest eval report."""
@@ -574,7 +581,7 @@ def _write(result: dict, report: str) -> None:
 
 
 @main.command("catalog-coverage")
-@click.option("--threshold", type=float, default=1.0)
+@click.option("--threshold", type=float, default=1.0, callback=_validate_threshold)
 @click.option("--out", type=click.Path(), default=None)
 def catalog_coverage(threshold: float, out: str | None) -> None:
     """Verify the static tool catalog covers every AIGF v2.0 risk + mitigation.

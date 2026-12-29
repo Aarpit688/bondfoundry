@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- `bondfoundry-finos coverage` and `catalog-coverage` reject non-finite or out-of-range `--threshold` values. Negative values and NaN can no longer pass the coverage gate (#321).
 - GET /api/v1/curves/ applies every filter it accepts (currency, date_from, date_to, source) together with offset, instead of silently ignoring some of them (#316).
 - The bondfoundry-notifications README example for registering a channel and dispatching an event now runs against the current API (#312).
 
