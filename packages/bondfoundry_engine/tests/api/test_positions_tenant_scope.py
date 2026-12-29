@@ -121,6 +121,12 @@ async def test_empty_dates_in_own_portfolio(client: AsyncClient) -> None:
     assert history.json() == []
 
 
+@pytest.mark.parametrize("path", ["summary?as_of=2024-13-01", f"{ISIN}?as_of=15/01/2024"])
+async def test_bad_as_of_returns_422(client: AsyncClient, path: str) -> None:
+    response = await client.get(path)
+    assert response.status_code == 422
+
+
 async def test_upsert_position_isolates_same_portfolio_id_across_tenants() -> None:
     """Two tenants sharing a portfolio_id must never read or overwrite each other's position."""
     engine = create_engine("sqlite://")

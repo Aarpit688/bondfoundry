@@ -92,15 +92,13 @@ async def get_position_summary(
     portfolio_id: str,
     repository: PositionRepositoryDep,
     actor: ActorDep,
-    as_of: str = Query(default=None, description="Position date (YYYY-MM-DD)"),
+    as_of: date | None = Query(default=None, description="Position date (YYYY-MM-DD)"),
 ) -> PositionSummary:
     """Get position summary for a portfolio."""
     await authorize_portfolio(repository.session, actor, portfolio_id, PortfolioRole.VIEWER)
 
-    from datetime import date as date_class
-
     as_of_date = (
-        date_class.fromisoformat(as_of)
+        as_of
         if as_of
         else await _get_latest_date(repository, portfolio_id, tenant_id=actor.tenant_id)
     )
@@ -144,15 +142,13 @@ async def get_position(
     isin: str,
     repository: PositionRepositoryDep,
     actor: ActorDep,
-    as_of: str = Query(default=None, description="Position date (YYYY-MM-DD)"),
+    as_of: date | None = Query(default=None, description="Position date (YYYY-MM-DD)"),
 ) -> PositionResponse:
     """Get a specific position."""
     await authorize_portfolio(repository.session, actor, portfolio_id, PortfolioRole.VIEWER)
 
-    from datetime import date as date_class
-
     as_of_date = (
-        date_class.fromisoformat(as_of)
+        as_of
         if as_of
         else await _get_latest_date(repository, portfolio_id, tenant_id=actor.tenant_id)
     )
