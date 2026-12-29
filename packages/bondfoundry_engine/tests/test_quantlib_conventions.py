@@ -136,6 +136,51 @@ def test_csv_fx_provider_loads_round_trip(tmp_path: Path):
     assert provider.rate("USD", date(2026, 5, 27)) == Decimal("1")
 
 
+def test_static_fx_provider_matches_currency_codes_case_insensitively():
+    day = date(2026, 5, 27)
+    uppercase = StaticFXProvider({("EUR", day): Decimal("1.08")})
+    lowercase = StaticFXProvider({("eur", day): Decimal("1.08")})
+
+    assert uppercase.rate("eur", day) == Decimal("1.08")
+    assert uppercase.rate(" eur ", day) == Decimal("1.08")
+    assert lowercase.rate("EUR", day) == Decimal("1.08")
+    assert uppercase.rate("usd", day) == Decimal("1")
+    assert lowercase.rate("USD", day) == Decimal("1")
+
+
+def test_csv_fx_provider_matches_currency_codes_case_insensitively(tmp_path: Path):
+    csv_path = tmp_path / "fx.csv"
+    csv_path.write_text("date,currency,rate_to_usd\n2026-05-27,eur,1.08\n")
+    provider = CSVFXProvider(csv_path)
+
+    assert provider.rate("EUR", date(2026, 5, 27)) == Decimal("1.08")
+    assert provider.rate("eur", date(2026, 5, 27)) == Decimal("1.08")
+    assert provider.rate("usd", date(2026, 5, 27)) == Decimal("1")
+
+
+def test_fx_converter_and_convert_to_usd_normalize_currency_codes():
+    day = date(2026, 5, 27)
+    provider = StaticFXProvider({("jpy", day): Decimal("0.0064")})
+    converter = FXConverter(provider)
+    amount = Decimal("1000")
+
+    assert converter.convert(amount, currency="jpy", as_of=day) == Decimal("6.4")
+    assert converter.convert(amount, currency=" UsD ", as_of=day) == amount
+    assert convert_to_usd(amount, currency="usd", as_of=day) == amount
+    assert convert_to_usd(amount, currency=" jpy ", as_of=day, provider=provider) == Decimal("6.4")
+
+
+def test_fx_providers_keep_missing_currency_key_errors(tmp_path: Path):
+    day = date(2026, 5, 27)
+    csv_path = tmp_path / "fx.csv"
+    csv_path.write_text("date,currency,rate_to_usd\n2026-05-27,EUR,1.08\n")
+
+    with pytest.raises(KeyError, match="no FX rate for ZZZ"):
+        StaticFXProvider({("EUR", day): Decimal("1.08")}).rate("zzz", day)
+    with pytest.raises(KeyError, match="no FX rate for ZZZ"):
+        CSVFXProvider(csv_path).rate("zzz", day)
+
+
 # ---- backend selector ------------------------------------------------
 
 

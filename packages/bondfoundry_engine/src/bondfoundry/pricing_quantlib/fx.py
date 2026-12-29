@@ -20,6 +20,10 @@ from pathlib import Path
 from typing import Protocol
 
 
+def _norm_currency(currency: str) -> str:
+    return currency.strip().upper()
+
+
 class FXProvider(Protocol):
     def rate(self, currency: str, as_of: date) -> Decimal:
         """USD per 1 unit of ``currency`` on ``as_of`` (or the closest prior business day)."""
@@ -32,13 +36,18 @@ class StaticFXProvider:
     rates: dict[tuple[str, date], Decimal]
 
     def rate(self, currency: str, as_of: date) -> Decimal:
-        if currency == "USD":
+        normalized = _norm_currency(currency)
+        if normalized == "USD":
             return Decimal("1")
         # Closest prior date match.
-        candidates = [d for (c, d) in self.rates if c == currency and d <= as_of]
-        if not candidates:
-            raise KeyError(f"no FX rate for {currency} on or before {as_of}")
-        return self.rates[(currency, max(candidates))]
+        matches = [
+            (day, rate)
+            for (code, day), rate in self.rates.items()
+            if _norm_currency(code) == normalized and day <= as_of
+        ]
+        if not matches:
+            raise KeyError(f"no FX rate for {normalized} on or before {as_of}")
+        return max(matches, key=lambda match: match[0])[1]
 
 
 @dataclass(frozen=True)
@@ -51,15 +60,16 @@ class CSVFXProvider:
         out: dict[tuple[str, date], Decimal] = {}
         with self.path.open() as f:
             for row in csv.DictReader(f):
-                out[(row["currency"].upper(), date.fromisoformat(row["date"]))] = Decimal(
+                out[(_norm_currency(row["currency"]), date.fromisoformat(row["date"]))] = Decimal(
                     row["rate_to_usd"]
                 )
         return out
 
     def rate(self, currency: str, as_of: date) -> Decimal:
-        if currency == "USD":
+        normalized = _norm_currency(currency)
+        if normalized == "USD":
             return Decimal("1")
-        return StaticFXProvider(self._load()).rate(currency, as_of)
+        return StaticFXProvider(self._load()).rate(normalized, as_of)
 
 
 class FXConverter:
@@ -69,9 +79,10 @@ class FXConverter:
         self._provider = provider
 
     def convert(self, amount: Decimal, *, currency: str, as_of: date) -> Decimal:
-        if currency == "USD":
+        normalized = _norm_currency(currency)
+        if normalized == "USD":
             return amount
-        rate = self._provider.rate(currency, as_of)
+        rate = self._provider.rate(normalized, as_of)
         return amount * rate
 
 
@@ -79,11 +90,12 @@ def convert_to_usd(
     amount: Decimal, *, currency: str, as_of: date, provider: FXProvider | None = None
 ) -> Decimal:
     """Convenience wrapper for one-shot conversions."""
-    if currency == "USD":
+    normalized = _norm_currency(currency)
+    if normalized == "USD":
         return amount
     if provider is None:
         raise ValueError("non-USD conversion requires an FXProvider")
-    return FXConverter(provider).convert(amount, currency=currency, as_of=as_of)
+    return FXConverter(provider).convert(amount, currency=normalized, as_of=as_of)
 
 
 __all__ = [
