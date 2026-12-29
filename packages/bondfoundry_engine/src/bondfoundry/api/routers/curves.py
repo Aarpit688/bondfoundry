@@ -313,7 +313,12 @@ async def generate_mock_curve(
     repository: CurveRepositoryDep = ...,  # type: ignore[assignment]
 ) -> CurveIngestionResponse:
     """Generate a mock curve for testing."""
-    provider = MockCurveProvider(base_rate=base_rate) if base_rate else MockCurveProvider()
+    if base_rate is not None and not base_rate.is_finite():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="base_rate must be a finite number",
+        )
+    provider = MockCurveProvider(base_rate=base_rate)
 
     target_date = curve_date or date.today()
     curve = await provider.get_curve(target_date, currency)
