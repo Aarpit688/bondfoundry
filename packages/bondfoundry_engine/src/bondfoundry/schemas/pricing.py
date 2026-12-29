@@ -2,8 +2,9 @@
 
 import datetime
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class PricingRequest(BaseModel):
@@ -144,7 +145,7 @@ class ScenarioRequest(BaseModel):
     isin: str = Field(min_length=12, max_length=12, description="Bond ISIN")
     as_of: datetime.date = Field(description="Valuation date")
     curve_id: int | None = Field(default=None, description="Curve ID to use")
-    shift_type: str = Field(
+    shift_type: Literal["parallel", "twist", "butterfly", "custom"] = Field(
         default="parallel",
         description="Shift type: parallel, twist, butterfly, custom",
     )
@@ -154,6 +155,12 @@ class ScenarioRequest(BaseModel):
         default=None,
         description="Custom term-specific shifts (term -> bp)",
     )
+
+    @model_validator(mode="after")
+    def validate_custom_shifts(self) -> "ScenarioRequest":
+        if self.shift_type == "custom" and not self.custom_shifts:
+            raise ValueError("custom shift requires non-empty custom_shifts")
+        return self
 
 
 class ScenarioResponse(BaseModel):

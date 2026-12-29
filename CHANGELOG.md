@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- `ScenarioRequest` (`/pricing/scenario`) and `ScenarioAnalysisRequest` (`/reports/scenario`) now reject unsupported `shift_type` values and `shift_type="custom"` without non-empty `custom_shifts` with HTTP 422 ([#300](https://github.com/esploro-group/bondfoundry/issues/300)).
 - `bondfoundry-desk batch`: a `.xls` positions file gets a clear "save as .xlsx or .csv" error instead of a traceback about `xlrd`. The CSV and batch guide no longer lists `.xls` as supported (#276).
 - Eval `report.json` includes each result's `framework_ref`, so `bondfoundry-finos coverage` maps cases to risks and controls instead of reporting every case as unmapped ([#296](https://github.com/esploro-group/bondfoundry/issues/296)).
 - The eval latency scorer fails a case whose `max_ms` is not a finite number greater than zero, instead of crashing the run or silently passing an infinite budget ([#294](https://github.com/esploro-group/bondfoundry/issues/294)).

@@ -2,9 +2,9 @@
 
 import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ReportItemResponse(BaseModel):
@@ -125,7 +125,7 @@ class ScenarioAnalysisRequest(BaseModel):
 
     portfolio_id: str = Field(min_length=1, max_length=50, description="Portfolio ID")
     as_of: datetime.date = Field(description="Valuation date")
-    shift_type: str = Field(
+    shift_type: Literal["parallel", "twist", "butterfly", "custom"] = Field(
         default="parallel",
         description="Shift type: parallel, twist, butterfly, custom",
     )
@@ -134,6 +134,12 @@ class ScenarioAnalysisRequest(BaseModel):
     custom_shifts: dict[str, Decimal] | None = Field(
         default=None, description="Custom term-specific shifts (term -> bp)"
     )
+
+    @model_validator(mode="after")
+    def validate_custom_shifts(self) -> "ScenarioAnalysisRequest":
+        if self.shift_type == "custom" and not self.custom_shifts:
+            raise ValueError("custom shift requires non-empty custom_shifts")
+        return self
 
 
 class ScenarioAnalysisResponse(BaseModel):

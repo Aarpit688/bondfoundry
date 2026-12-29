@@ -6,7 +6,7 @@ trader to run a valuation (which writes a report).
 """
 
 from datetime import date
-from typing import Any, Literal, cast
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 
@@ -237,7 +237,7 @@ async def run_scenario_analysis(
     result = await service.run_scenario_analysis(
         portfolio_id=request.portfolio_id,
         as_of=request.as_of,
-        shift_type=cast(Literal["parallel", "twist", "butterfly", "custom"], request.shift_type),
+        shift_type=request.shift_type,
         magnitude_bp=request.magnitude_bp,
         position_date=request.position_date,
         custom_shifts=request.custom_shifts,

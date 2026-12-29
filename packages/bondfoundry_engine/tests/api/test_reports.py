@@ -178,3 +178,29 @@ async def test_delete_route_is_gone(client: AsyncClient, db: Session) -> None:
         response = await client.delete(f"/reports/{_report_id(db, tenant)}")
         assert response.status_code == 405
     assert len(db.scalars(select(Report.id)).all()) == 2
+
+
+async def test_scenario_rejects_unsupported_shift_type(client: AsyncClient) -> None:
+    body = {
+        "portfolio_id": "fund-a",
+        "as_of": str(AS_OF),
+        "shift_type": "invalid",
+        "magnitude_bp": 100,
+    }
+    response = await client.post("/reports/scenario", json=body)
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("extra", [{}, {"custom_shifts": None}, {"custom_shifts": {}}])
+async def test_scenario_rejects_custom_shift_without_custom_shifts(
+    client: AsyncClient, extra: dict[str, object]
+) -> None:
+    body = {
+        "portfolio_id": "fund-a",
+        "as_of": str(AS_OF),
+        "shift_type": "custom",
+        "magnitude_bp": 100,
+        **extra,
+    }
+    response = await client.post("/reports/scenario", json=body)
+    assert response.status_code == 422, response.text

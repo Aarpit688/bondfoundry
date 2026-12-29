@@ -215,7 +215,7 @@ async def run_scenario(
 
     shift = ScenarioShift(
         name=f"{request.shift_type} {request.magnitude_bp}bp",
-        shift_type=request.shift_type,  # type: ignore[arg-type]
+        shift_type=request.shift_type,
         magnitude=request.magnitude_bp,
         term_structure=term_structure,
     )
