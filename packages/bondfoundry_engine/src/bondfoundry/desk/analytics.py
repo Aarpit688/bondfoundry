@@ -615,6 +615,7 @@ class BatchMarket:
         ), _risk_result(
             terms,
             self.valuation_date,
+            v.settle,
             notional,
             v.discounted_pv(self.base),
             v.discounted_pv(self.up),
@@ -653,12 +654,13 @@ def risk(
                     "dv01": _q((dn - up) / 2 * scale, "0.01"),
                 }
             )
-    return _risk_result(terms, valuation_date, notional, pv0, pv_up, pv_dn, krds, curve)
+    return _risk_result(terms, valuation_date, v.settle, notional, pv0, pv_up, pv_dn, krds, curve)
 
 
 def _risk_result(
     terms: BondTerms,
     valuation_date: date,
+    settle: date,
     notional: Decimal,
     pv0: Decimal,
     pv_up: Decimal,
@@ -673,6 +675,7 @@ def _risk_result(
         "isin": terms.isin,
         "currency": terms.currency.upper(),
         "valuation_date": valuation_date.isoformat(),
+        "settlement_date": settle.isoformat(),
         "notional": str(notional),
         "market_value": _q(pv0 * scale, "0.01"),
         "dv01": _q(dv01, "0.01"),
@@ -729,6 +732,7 @@ def scenario(
         "notional": str(notional),
         "pnl": _q(pnl, "0.01"),
         "currency": terms.currency.upper(),
+        "settlement_date": v.settle.isoformat(),
         "shocked_curve": [
             {"tenor_years": str(p.term), "rate_pct": _q(p.rate * 100)} for p in shocked.points
         ],
@@ -773,6 +777,7 @@ def shift_ladder(
         "isin": terms.isin,
         "notional": str(notional),
         "currency": terms.currency.upper(),
+        "settlement_date": v.settle.isoformat(),
         "ladder": ladder,
         "model": _model(curve),
     }

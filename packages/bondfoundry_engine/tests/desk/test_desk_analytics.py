@@ -213,6 +213,18 @@ class TestRisk:
         ):
             analytics.shift_ladder(UST, CURVE, VD, [10.5])
 
+    def test_settlement_date_in_risk_scenario_and_shift_ladder_usd_t_plus_1(self) -> None:
+        assert analytics.risk(UST, CURVE, VD)["settlement_date"] == "2025-06-03"
+        assert analytics.scenario(UST, CURVE, VD)["settlement_date"] == "2025-06-03"
+        assert analytics.shift_ladder(UST, CURVE, VD)["settlement_date"] == "2025-06-03"
+
+    def test_settlement_date_in_risk_scenario_and_shift_ladder_eur_t_plus_2(self) -> None:
+        bond = BondTerms(coupon_pct=D("3"), maturity_date=date(2033, 11, 15), currency="EUR")
+        expected = analytics.default_settlement(VD, "EUR").isoformat()
+        assert analytics.risk(bond, CURVE, VD)["settlement_date"] == expected
+        assert analytics.scenario(bond, CURVE, VD)["settlement_date"] == expected
+        assert analytics.shift_ladder(bond, CURVE, VD)["settlement_date"] == expected
+
 
 class TestGovernance:
     @pytest.mark.parametrize(

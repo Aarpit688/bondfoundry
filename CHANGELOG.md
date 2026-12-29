@@ -7,6 +7,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Added
 
+- Desk risk, scenario and shift-ladder results include `settlement_date`, as price results already do (#286).
 - Optional `unadjusted_accrual=True` on `QuantLibBondPricingEngine.price_bond` uses contractual coupon boundaries and Modified Following payments. The default is unchanged (#271).
 - QuantLib parity test for the fixed-rate bond in QuantLib-SWIG's `bonds.py` example, under `packages/bondfoundry_engine/tests/parity/quantlib_examples/`; the parity doc now says which tolerance rows are tested (#271).
 
