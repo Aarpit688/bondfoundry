@@ -187,9 +187,7 @@ class TestRedisMessageBroker:
 
         asyncio.run(broker.acknowledge(message))
 
-        broker._client.xack.assert_awaited_once_with(
-            "trades", "test-group", "1700000000000-0"
-        )
+        broker._client.xack.assert_awaited_once_with("trades", "test-group", "1700000000000-0")
 
     def test_acknowledge_without_stream_id_does_not_call_xack(self):
         broker = self._broker_with_fake_client()
@@ -207,9 +205,7 @@ class TestRedisMessageBroker:
 
         asyncio.run(broker.reject(fallback, requeue=False))
 
-        broker._client.xack.assert_awaited_once_with(
-            "trades", "test-group", "1700000000001-0"
-        )
+        broker._client.xack.assert_awaited_once_with("trades", "test-group", "1700000000001-0")
 
 
 class TestMessageBrokerProtocol:
