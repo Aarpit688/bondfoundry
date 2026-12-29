@@ -1,5 +1,8 @@
 """Unit tests for messaging module."""
 
+import asyncio
+from unittest.mock import AsyncMock
+
 import pytest
 from bondfoundry.messaging.base import Message, MessageBroker, MessageStatus
 from bondfoundry.messaging.factory import BrokerType, get_broker
@@ -169,6 +172,44 @@ class TestRedisMessageBroker:
 
         assert "trades" in broker._handlers
         assert broker._handlers["trades"] == handler
+
+    @staticmethod
+    def _broker_with_fake_client():
+        from bondfoundry.messaging.redis_backend import RedisMessageBroker
+
+        broker = RedisMessageBroker("redis://localhost:6379", consumer_group="test-group")
+        broker._client = AsyncMock()
+        return broker
+
+    def test_acknowledge_uses_stream_id_not_message_uuid(self):
+        broker = self._broker_with_fake_client()
+        message = Message(topic="trades", metadata={"redis_id": "1700000000000-0"})
+
+        asyncio.run(broker.acknowledge(message))
+
+        broker._client.xack.assert_awaited_once_with(
+            "trades", "test-group", "1700000000000-0"
+        )
+
+    def test_acknowledge_without_stream_id_does_not_call_xack(self):
+        broker = self._broker_with_fake_client()
+
+        asyncio.run(broker.acknowledge(Message(topic="trades")))
+
+        broker._client.xack.assert_not_awaited()
+
+    def test_unparseable_body_is_still_acknowledged_by_stream_id(self):
+        # When the body cannot be parsed, the consume loop builds a fallback
+        # message carrying only the stream id and topic. Rejecting it without
+        # requeue must still ack that entry.
+        broker = self._broker_with_fake_client()
+        fallback = Message(topic="trades", metadata={"redis_id": "1700000000001-0"})
+
+        asyncio.run(broker.reject(fallback, requeue=False))
+
+        broker._client.xack.assert_awaited_once_with(
+            "trades", "test-group", "1700000000001-0"
+        )
 
 
 class TestMessageBrokerProtocol:

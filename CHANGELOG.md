@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- RedisMessageBroker acknowledges a handled message by its stream id instead of its UUID, so handled messages no longer stay in the consumer group's pending list (#305).
 - OTEL_TRACE_SAMPLE_RATIO now sets the trace sampler; a value that is not a number between 0 and 1 logs a warning and falls back to 1.0 instead of being ignored or stopping startup (#302).
 - `ScenarioRequest` (`/pricing/scenario`) and `ScenarioAnalysisRequest` (`/reports/scenario`) now reject unsupported `shift_type` values and `shift_type="custom"` without non-empty `custom_shifts` with HTTP 422 ([#300](https://github.com/esploro-group/bondfoundry/issues/300)).
 - `bondfoundry-desk batch`: a `.xls` positions file gets a clear "save as .xlsx or .csv" error instead of a traceback about `xlrd`. The CSV and batch guide no longer lists `.xls` as supported (#276).

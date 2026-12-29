@@ -156,9 +156,14 @@ class RedisMessageBroker(MessageBroker):
                         continue
 
                     for redis_id, data in messages:
+                        message = None
                         try:
                             message_data = json.loads(data.get("data", "{}"))
                             message = Message.from_dict(message_data)
+                            message.topic = stream_name
+                            # Redis needs the stream entry id to ack, not the
+                            # message's own UUID, so keep it with the message.
+                            message.metadata["redis_id"] = redis_id
                             message.status = MessageStatus.PROCESSING
 
                             # Call handler
@@ -169,9 +174,14 @@ class RedisMessageBroker(MessageBroker):
 
                         except Exception as e:
                             logger.error(f"Error processing message {redis_id}: {e}")
-                            # Create message for rejection
-                            msg = Message(id=str(redis_id))
-                            await self.reject(msg, requeue=True)
+                            if message is None:
+                                # The body did not parse, but the entry can
+                                # still be acked by its stream id.
+                                message = Message(
+                                    topic=stream_name,
+                                    metadata={"redis_id": redis_id},
+                                )
+                            await self.reject(message, requeue=True)
 
             except asyncio.CancelledError:
                 break
@@ -184,12 +194,14 @@ class RedisMessageBroker(MessageBroker):
         if not self._client:
             return
 
-        # ACK the message in all subscribed streams
-        for topic in self._handlers:
-            try:
-                await self._client.xack(topic, self.consumer_group, message.id)
-            except Exception:
-                pass  # Message may not be in this stream
+        redis_id = message.metadata.get("redis_id")
+        if not redis_id:
+            logger.warning(f"No stream id for message {message.id}, cannot acknowledge it")
+            return
+        try:
+            await self._client.xack(message.topic, self.consumer_group, redis_id)
+        except redis.ResponseError as e:
+            logger.warning(f"Could not acknowledge stream entry {redis_id}: {e}")
 
         message.status = MessageStatus.COMPLETED
         logger.debug(f"Acknowledged message {message.id}")
@@ -209,7 +221,8 @@ class RedisMessageBroker(MessageBroker):
         if requeue and message.retry_count < message.max_retries:
             message.status = MessageStatus.RETRYING
             logger.info(f"Requeuing message {message.id}, attempt {message.retry_count}")
-            # Message will be automatically redelivered by Redis streams
+            # The entry stays in the pending list. This loop only reads new
+            # entries (">"), so it is not read again here.
         else:
             message.status = MessageStatus.FAILED
             logger.warning(f"Message {message.id} failed after {message.retry_count} attempts")
