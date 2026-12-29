@@ -44,14 +44,14 @@ async def list_curves(
     filters: CurveFilter = Depends(),
 ) -> PaginatedResponse[CurveResponse]:
     """List curves with pagination and filtering."""
-    if filters.currency:
-        curves = await repository.get_by_currency(filters.currency, limit=pagination.limit)
-    elif filters.date_from and filters.date_to:
-        curves = await repository.get_by_date_range(
-            filters.date_from, filters.date_to, limit=pagination.limit
-        )
-    else:
-        curves = await repository.list_all(limit=pagination.limit, offset=pagination.offset)
+    curves = await repository.list_curves(
+        currency=filters.currency,
+        date_from=filters.date_from,
+        date_to=filters.date_to,
+        source=filters.source,
+        limit=pagination.limit,
+        offset=pagination.offset,
+    )
 
     total = len(curves)
 

@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..models.curve import CurveSource
+
 
 class CurvePointResponse(BaseModel):
     """Schema for curve point response."""
@@ -88,7 +90,7 @@ class CurveFilter(BaseModel):
     )
     date_from: datetime.date | None = Field(default=None, description="Minimum curve date")
     date_to: datetime.date | None = Field(default=None, description="Maximum curve date")
-    source: str | None = Field(default=None, description="Filter by source")
+    source: CurveSource | None = Field(default=None, description="Filter by source")
 
 
 class CurveIngestionRequest(BaseModel):

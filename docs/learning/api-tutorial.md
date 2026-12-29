@@ -217,7 +217,7 @@ Response:
 ### Get Curve Data
 
 ```bash
-curl "http://localhost:8000/api/v1/curves/?currency=USD&date=2024-01-15" | jq
+curl "http://localhost:8000/api/v1/curves/?currency=USD&date_from=2024-01-15&date_to=2024-01-15" | jq
 ```
 
 Response:

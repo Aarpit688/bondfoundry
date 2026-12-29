@@ -8,10 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..models import Curve, CurvePoint
+from ..models.curve import CurveSource
 from .base import BaseRepository
 
 if TYPE_CHECKING:
-    from ..models.curve import CurveSource, CurveType
+    from ..models.curve import CurveType
 
 
 class CurveRepository(BaseRepository[Curve]):
@@ -146,13 +147,33 @@ class CurveRepository(BaseRepository[Curve]):
 
     async def list_all(self, *, limit: int = 100, offset: int = 0) -> list[Curve]:
         """All curves (tenant-shared), newest first."""
-        result = await self.session.execute(
-            select(self.model)
-            .options(selectinload(self.model.points))
-            .order_by(desc(self.model.date))
-            .offset(offset)
-            .limit(limit)
-        )
+        return await self.list_curves(limit=limit, offset=offset)
+
+    async def list_curves(
+        self,
+        *,
+        currency: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        source: CurveSource | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Curve]:
+        """List curves with optional filters, newest first."""
+        stmt = select(self.model).options(selectinload(self.model.points))
+        conditions = []
+        if currency is not None:
+            conditions.append(self.model.currency == currency)
+        if date_from is not None:
+            conditions.append(self.model.date >= date_from)
+        if date_to is not None:
+            conditions.append(self.model.date <= date_to)
+        if source is not None:
+            conditions.append(self.model.source == source)
+        if conditions:
+            stmt = stmt.where(and_(*conditions))
+        stmt = stmt.order_by(desc(self.model.date)).offset(offset).limit(limit)
+        result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
     async def delete_curve_with_points(self, curve_id: int) -> bool:

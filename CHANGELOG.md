@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- GET /api/v1/curves/ applies every filter it accepts (currency, date_from, date_to, source) together with offset, instead of silently ignoring some of them (#316).
 - The bondfoundry-notifications README example for registering a channel and dispatching an event now runs against the current API (#312).
 
 - RedisMessageBroker acknowledges a handled message by its stream id instead of its UUID, so handled messages no longer stay in the consumer group's pending list (#305).
