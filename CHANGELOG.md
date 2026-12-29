@@ -64,6 +64,8 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- The bondfoundry-notifications README example for registering a channel and dispatching an event now runs against the current API (#312).
+
 - RedisMessageBroker acknowledges a handled message by its stream id instead of its UUID, so handled messages no longer stay in the consumer group's pending list (#305).
 - OTEL_TRACE_SAMPLE_RATIO now sets the trace sampler; a value that is not a number between 0 and 1 logs a warning and falls back to 1.0 instead of being ignored or stopping startup (#302).
 - `ScenarioRequest` (`/pricing/scenario`) and `ScenarioAnalysisRequest` (`/reports/scenario`) now reject unsupported `shift_type` values and `shift_type="custom"` without non-empty `custom_shifts` with HTTP 422 ([#300](https://github.com/esploro-group/bondfoundry/issues/300)).

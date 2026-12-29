@@ -55,34 +55,60 @@ export BONDFOUNDRY_WORKSPACE_URL=https://bondfoundry.acme.com
 bondfoundry-notifications
 ```
 
-Programmatically register a channel:
+Programmatically register a channel (channels are held in memory by
+`EncryptedChannelStore`; `BONDFOUNDRY_NOTIFICATIONS_KEY` must be set, as in
+the quickstart above):
 
 ```python
+import asyncio
+from datetime import datetime, timezone
+from decimal import Decimal
+
 from bondfoundry_notifications import (
-    ChannelConfig, ChannelType, EncryptedChannelStore,
-    NotificationEvent, NotificationKind, NotificationRouter,
+    ChannelConfig,
+    ChannelType,
+    EncryptedChannelStore,
+    NotificationEvent,
+    NotificationKind,
+    NotificationRouter,
 )
 
-store = EncryptedChannelStore(database_url="postgresql://...")
-store.upsert(ChannelConfig(
-    tenant_id="demo",
-    channel_type=ChannelType.SLACK,
-    webhook_url="https://hooks.slack.com/services/T.../B.../...",
-    event_types=frozenset({NotificationKind.APPROVAL_REQUESTED,
-                           NotificationKind.POLICY_VIOLATION}),
-))
 
-router = NotificationRouter(store=store)
-await router.dispatch(NotificationEvent(
-    kind=NotificationKind.APPROVAL_REQUESTED,
-    tenant_id="demo",
-    portfolio_id="demo:treasury",
-    actor_id="llm:sess-01J5...",
-    tool="create_trade",
-    approval_id="apr_01J5...",
-    notional_usd=2_500_000,
-    framework_ref={"finos": "AIR-DET-21"},
-))
+async def main() -> None:
+    store = EncryptedChannelStore()
+    store.upsert(
+        ChannelConfig(
+            tenant_id="demo",
+            channel_type=ChannelType.SLACK,
+            webhook_url="https://hooks.slack.com/services/T.../B.../...",
+            event_types=frozenset(
+                {NotificationKind.APPROVAL_REQUESTED, NotificationKind.POLICY_VIOLATION}
+            ),
+        )
+    )
+
+    router = NotificationRouter(store=store)
+    try:
+        await router.dispatch(
+            NotificationEvent(
+                kind=NotificationKind.APPROVAL_REQUESTED,
+                tenant_id="demo",
+                portfolio_id="demo:treasury",
+                actor_id="llm:sess-01J5...",
+                tool="create_trade",
+                approval_id="apr_01J5...",
+                notional_usd=Decimal("2500000"),
+                correlation_id="corr-01J5...",
+                ts=datetime.now(timezone.utc),
+                summary="Trade routed to HITL for approval",
+                framework_ref={"risks_addressed": ["AIR-DET-21"]},
+            )
+        )
+    finally:
+        await router.aclose()
+
+
+asyncio.run(main())
 ```
 
 ## Use cases
