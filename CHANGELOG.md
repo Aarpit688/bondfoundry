@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 ### Fixed
 
 - Eval `report.json` includes each result's `framework_ref`, so `bondfoundry-finos coverage` maps cases to risks and controls instead of reporting every case as unmapped ([#296](https://github.com/esploro-group/bondfoundry/issues/296)).
+- The eval latency scorer fails a case whose `max_ms` is not a finite number greater than zero, instead of crashing the run or silently passing an infinite budget ([#294](https://github.com/esploro-group/bondfoundry/issues/294)).
 - FX providers and `convert_to_usd` match currency codes case-insensitively, so `"eur"` finds a EUR rate and `"usd"` is treated as USD ([#292](https://github.com/esploro-group/bondfoundry/issues/292)).
 - FIX load_sessions rejects an allowed_tools value that is not a list of tool names, instead of splitting a string into letters ([#289](https://github.com/esploro-group/bondfoundry/issues/289)).
 - POST /curves/generate-mock keeps base_rate=0 instead of falling back to the 3% default, and rejects a non-finite base_rate ([#285](https://github.com/esploro-group/bondfoundry/issues/285)).

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 
+import pytest
 from bondfoundry_eval.dimensions import accuracy, latency, policy, robustness
 from bondfoundry_eval.harness import EvalCase
 
@@ -192,6 +193,24 @@ def test_latency_fail_over_budget() -> None:
     payload = {"_elapsed_ms": 5000}
     ok, score, _ = latency.score(case, payload)
     assert not ok and score < 0.5
+
+
+@pytest.mark.parametrize(
+    "bad_max_ms", ["abc", "1500", None, True, 0, -500, float("nan"), float("inf")]
+)
+def test_latency_rejects_a_malformed_max_ms(bad_max_ms) -> None:
+    case = _case("latency", {"max_ms": bad_max_ms})
+    assert latency.score(case, {"_elapsed_ms": 100}) == (
+        False,
+        0.0,
+        "max_ms must be a finite number greater than zero",
+    )
+
+
+def test_latency_missing_max_ms_keeps_the_default_budget() -> None:
+    case = _case("latency", {})
+    ok, score, note = latency.score(case, {"_elapsed_ms": 100})
+    assert ok and score == 1.0 and "6000ms" in note
 
 
 def test_latency_score_is_monotonically_non_increasing() -> None:
