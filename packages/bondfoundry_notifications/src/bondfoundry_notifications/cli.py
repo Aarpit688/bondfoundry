@@ -56,6 +56,13 @@ async def _bootstrap_channels() -> EncryptedChannelStore:
     return store
 
 
+def _jsonb_object(value: object) -> dict[str, Any]:
+    """asyncpg returns JSONB as text unless a codec has already decoded it."""
+    if isinstance(value, str) and value:
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
+
+
 async def _build_event(record: asyncpg.Record, include_payload: bool) -> NotificationEvent | None:
     kind = kind_for_event(record["event_type"])
     if kind is None:
@@ -73,10 +80,10 @@ async def _build_event(record: asyncpg.Record, include_payload: bool) -> Notific
         correlation_id=record["correlation_id"] or "",
         ts=record["ts"] or datetime.utcnow(),
         summary=record["rule_text"] or record["event_type"],
-        framework_ref=record["framework_ref"] or {},
+        framework_ref=_jsonb_object(record["framework_ref"]),
         deep_link=_deep_link(record),
         include_payload=include_payload,
-        raw_payload=record["request_payload"] or {},
+        raw_payload=_jsonb_object(record["request_payload"]),
     )
 
 
