@@ -57,20 +57,42 @@ class SessionMapping:
         return len(self._by_pair)
 
 
+def _parse_allowed_tools(value: object, sender_comp_id: str, path: Path) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ValueError(
+            f"allowed_tools must be a list of non-empty tool names for FIX session "
+            f"{sender_comp_id!r} in {path}"
+        )
+    allowed_tools: list[str] = []
+    for tool in value:
+        if not isinstance(tool, str) or not tool.strip():
+            raise ValueError(
+                f"allowed_tools must be a list of non-empty tool names for FIX session "
+                f"{sender_comp_id!r} in {path}"
+            )
+        allowed_tools.append(tool)
+    return tuple(allowed_tools)
+
+
 def load_sessions(path: Path) -> SessionMapping:
     """Load FIX sessions from a YAML file (see README for the shape)."""
     data = yaml.safe_load(path.read_text()) or {}
     sessions: list[FixSession] = []
     for entry in data.get("sessions", []):
         try:
+            sender_comp_id = str(entry["sender_comp_id"])
             sessions.append(
                 FixSession(
-                    sender_comp_id=str(entry["sender_comp_id"]),
+                    sender_comp_id=sender_comp_id,
                     target_comp_id=str(entry["target_comp_id"]),
                     tenant_id=str(entry["tenant_id"]),
                     portfolio_id=str(entry["portfolio_id"]),
                     fix_actor_id=str(entry["fix_actor_id"]),
-                    allowed_tools=tuple(entry.get("allowed_tools", ["create_trade"])),
+                    allowed_tools=_parse_allowed_tools(
+                        entry.get("allowed_tools", ["create_trade"]),
+                        sender_comp_id,
+                        path,
+                    ),
                 )
             )
         except KeyError as exc:

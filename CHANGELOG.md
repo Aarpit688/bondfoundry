@@ -63,6 +63,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- FIX load_sessions rejects an allowed_tools value that is not a list of tool names, instead of splitting a string into letters ([#289](https://github.com/esploro-group/bondfoundry/issues/289)).
 - POST /curves/generate-mock keeps base_rate=0 instead of falling back to the 3% default, and rejects a non-finite base_rate ([#285](https://github.com/esploro-group/bondfoundry/issues/285)).
 - `bondfoundry-desk fix build` rejects a zero, negative or non-finite quantity, a negative or non-finite price and an invalid ISIN, instead of building an order `fix validate` rejects ([#277](https://github.com/esploro-group/bondfoundry/issues/277)).
 - `bondfoundry-desk fix validate` now reports the first non-ASCII character and its position

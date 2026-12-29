@@ -8,6 +8,20 @@ import pytest
 from bondfoundry_fix.session_mapping import FixSession, SessionMapping, load_sessions
 
 
+def _write_session_config(path: Path, allowed_tools: str | None = None) -> Path:
+    allowed_tools_line = "" if allowed_tools is None else f"    allowed_tools: {allowed_tools}\n"
+    path.write_text(
+        "sessions:\n"
+        "  - sender_comp_id: OMS01\n"
+        "    target_comp_id: BONDFOUNDRY\n"
+        "    tenant_id: demo\n"
+        "    portfolio_id: demo:treasury\n"
+        "    fix_actor_id: engine:fix:oms01\n"
+        f"{allowed_tools_line}"
+    )
+    return path
+
+
 def test_resolve_returns_session():
     mapping = SessionMapping(
         [
@@ -46,6 +60,39 @@ def test_load_sessions_from_yaml(tmp_path: Path):
     assert len(mapping) == 1
     sess = mapping.require("OMS01", "BONDFOUNDRY")
     assert "create_trade" in sess.allowed_tools
+
+
+def test_load_sessions_missing_allowed_tools_uses_default(tmp_path: Path):
+    cfg = _write_session_config(tmp_path / "fix.yaml")
+    sess = load_sessions(cfg).require("OMS01", "BONDFOUNDRY")
+    assert sess.allowed_tools == ("create_trade",)
+
+
+def test_load_sessions_accepts_a_list_of_tool_names(tmp_path: Path):
+    cfg = _write_session_config(tmp_path / "fix.yaml", "[create_trade, cancel_trade]")
+    sess = load_sessions(cfg).require("OMS01", "BONDFOUNDRY")
+    assert sess.allowed_tools == ("create_trade", "cancel_trade")
+
+
+@pytest.mark.parametrize(
+    "allowed_tools",
+    [
+        "create_trade",
+        "7",
+        "[create_trade, 7]",
+        '[create_trade, ""]',
+        '["   "]',
+        "{create_trade: true}",
+    ],
+)
+def test_load_sessions_rejects_invalid_allowed_tools(tmp_path: Path, allowed_tools: str):
+    cfg = _write_session_config(tmp_path / "fix.yaml", allowed_tools)
+    with pytest.raises(ValueError) as excinfo:
+        load_sessions(cfg)
+    message = str(excinfo.value)
+    assert "allowed_tools" in message
+    assert "OMS01" in message
+    assert str(cfg) in message
 
 
 def test_duplicate_pair_rejected():
