@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import uuid
 from dataclasses import dataclass, field
 
@@ -49,6 +50,19 @@ from .session_mapping import FixSession, SessionMapping
 logger = logging.getLogger("bondfoundry_fix.acceptor")
 
 DEFAULT_APPROVAL_POLL_INTERVAL = 2.0
+
+
+def _validate_approval_poll_interval(value: object) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        raise ValueError(
+            f"approval_poll_interval must be a finite number greater than zero, got {value!r}"
+        )
+    return float(value)
 
 
 @dataclass
@@ -96,7 +110,7 @@ class FixAcceptor:
     ) -> None:
         self._mapping = mapping
         self._router = router
-        self._approval_poll_interval = approval_poll_interval
+        self._approval_poll_interval = _validate_approval_poll_interval(approval_poll_interval)
         self._host = bind_host
         self._port = bind_port
         self._server: asyncio.AbstractServer | None = None

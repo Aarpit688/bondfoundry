@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
+import math
 from pathlib import Path
 
 import click
@@ -14,37 +14,47 @@ from .order_router import DEFAULT_APPROVALS_URL, DEFAULT_MCP_URL, OrderRouter
 from .session_mapping import load_sessions
 
 
+def _validate_finite_poll_interval(
+    _ctx: click.Context, _param: click.Parameter, value: float
+) -> float:
+    if not math.isfinite(value) or value <= 0:
+        raise click.BadParameter("must be a finite number greater than zero")
+    return value
+
+
 @click.command()
 @click.option(
     "--sessions",
     type=click.Path(exists=True, dir_okay=False),
-    default=lambda: os.environ.get("BONDFOUNDRY_FIX_SESSIONS", "config/fix-sessions.yaml"),
+    default="config/fix-sessions.yaml",
+    envvar="BONDFOUNDRY_FIX_SESSIONS",
     help="Path to fix-sessions.yaml.",
 )
 @click.option(
     "--mcp-url",
-    default=lambda: os.environ.get("BONDFOUNDRY_MCP_URL", DEFAULT_MCP_URL),
+    default=DEFAULT_MCP_URL,
+    envvar="BONDFOUNDRY_MCP_URL",
     help="Governed engine MCP endpoint (streamable HTTP, ends in /mcp).",
 )
 @click.option(
     "--approvals-url",
-    default=lambda: os.environ.get("BONDFOUNDRY_FIX_APPROVALS_URL", DEFAULT_APPROVALS_URL),
+    default=DEFAULT_APPROVALS_URL,
+    envvar="BONDFOUNDRY_FIX_APPROVALS_URL",
     help="Agent service base URL that serves /approvals/*.",
 )
-@click.option("--host", default=lambda: os.environ.get("BONDFOUNDRY_FIX_HOST", "0.0.0.0"))
+@click.option("--host", default="0.0.0.0", envvar="BONDFOUNDRY_FIX_HOST")
 @click.option(
     "--port",
-    type=int,
-    default=lambda: int(os.environ.get("BONDFOUNDRY_FIX_PORT", "9876")),
+    type=click.IntRange(1, 65535),
+    default=9876,
+    envvar="BONDFOUNDRY_FIX_PORT",
 )
 @click.option(
     "--approval-poll-interval",
-    type=float,
-    default=lambda: float(
-        os.environ.get(
-            "BONDFOUNDRY_FIX_APPROVAL_POLL_INTERVAL", str(DEFAULT_APPROVAL_POLL_INTERVAL)
-        )
-    ),
+    type=click.FloatRange(min=0, min_open=True),
+    default=DEFAULT_APPROVAL_POLL_INTERVAL,
+    envvar="BONDFOUNDRY_FIX_APPROVAL_POLL_INTERVAL",
+    callback=_validate_finite_poll_interval,
     help="Seconds between checks on a held order's approval.",
 )
 def run_acceptor(

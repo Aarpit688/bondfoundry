@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- bondfoundry-fix-acceptor rejects a zero, negative or non-finite approval poll interval and a bad port value with a clear error (#290).
 - bondfoundry-eval records a failed or timed-out request as a failed case and still writes the report, instead of aborting the whole run (#315).
 - The position summary and position detail endpoints return 422 for a badly formed as_of date, instead of 500 (#320).
 - `bondfoundry-finos coverage` and `catalog-coverage` reject non-finite or out-of-range `--threshold` values. Negative values and NaN can no longer pass the coverage gate (#321).
