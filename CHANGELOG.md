@@ -64,6 +64,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- OTEL_TRACE_SAMPLE_RATIO now sets the trace sampler; a value that is not a number between 0 and 1 logs a warning and falls back to 1.0 instead of being ignored or stopping startup (#302).
 - `ScenarioRequest` (`/pricing/scenario`) and `ScenarioAnalysisRequest` (`/reports/scenario`) now reject unsupported `shift_type` values and `shift_type="custom"` without non-empty `custom_shifts` with HTTP 422 ([#300](https://github.com/esploro-group/bondfoundry/issues/300)).
 - `bondfoundry-desk batch`: a `.xls` positions file gets a clear "save as .xlsx or .csv" error instead of a traceback about `xlrd`. The CSV and batch guide no longer lists `.xls` as supported (#276).
 - Eval `report.json` includes each result's `framework_ref`, so `bondfoundry-finos coverage` maps cases to risks and controls instead of reporting every case as unmapped ([#296](https://github.com/esploro-group/bondfoundry/issues/296)).
