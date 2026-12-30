@@ -53,6 +53,8 @@ Notable changes to BondFoundry. The format follows
 - Web UI moves to Tailwind CSS 4.3, configured CSS-first (`@theme` in `web/src/style.css`) with
   `@tailwindcss/postcss`; the v3 `rounded` utility becomes `rounded-sm` in the templates where
   Tailwind 4 renamed the scale (#332).
+- Web UI moves to `pinia` 4.1 and `vue-router` 5.7, upgraded together; no `web/src` API
+  changes were needed (#332).
 - The curve rate lookup and mock curve generation routes resolve the caller through `ActorDep`, like the other curve routes, and a test checks every curve route does.
 - README quickstart pins the valuation date so the example prices are reproducible, marks the Claude Code step optional, and says the policy check is a dry run ([#255](https://github.com/esploro-group/bondfoundry/issues/255)).
 - The engine, worker and agent images run as UID/GID 1000 and the web image as unprivileged

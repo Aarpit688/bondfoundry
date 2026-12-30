@@ -13,9 +13,9 @@
   "dependencies": {
     "dompurify": "^3.1.6",
     "marked": "^14.1.2",
-    "pinia": "^2.2.4",
+    "pinia": "^4.1.1",
     "vue": "^3.5.10",
-    "vue-router": "^4.4.5"
+    "vue-router": "^5.7.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
