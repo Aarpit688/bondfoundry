@@ -27,7 +27,7 @@ function toggle(id: string) {
             type="checkbox"
             :checked="modelValue.includes(p.id)"
             @change="toggle(p.id)"
-            class="rounded"
+            class="rounded-sm"
           />
           <span>
             <span class="font-medium">{{ p.id }}</span>

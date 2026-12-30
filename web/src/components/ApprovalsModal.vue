@@ -28,12 +28,12 @@ async function act(action: "approve" | "reject") {
 </script>
 
 <template>
-  <div class="rounded border border-amber-300 bg-amber-50 p-4 space-y-2">
+  <div class="rounded-sm border border-amber-300 bg-amber-50 p-4 space-y-2">
     <div class="flex items-baseline gap-2">
       <span class="font-semibold">Approval needed</span>
-      <span class="rounded bg-amber-200 px-1.5 text-xs">{{ approval.tool }}</span>
+      <span class="rounded-sm bg-amber-200 px-1.5 text-xs">{{ approval.tool }}</span>
       <span v-if="approval.envelope?.requires_two_approvers"
-            class="rounded bg-red-200 px-1.5 text-xs text-red-900">dual HITL</span>
+            class="rounded-sm bg-red-200 px-1.5 text-xs text-red-900">dual HITL</span>
     </div>
     <div class="text-sm">
       <div class="font-medium">{{ approval.envelope?.policy_violation?.reason }}</div>
@@ -44,17 +44,17 @@ async function act(action: "approve" | "reject") {
     </div>
     <textarea
       v-model="rationale"
-      class="w-full rounded border border-slate-300 p-2 text-sm"
+      class="w-full rounded-sm border border-slate-300 p-2 text-sm"
       placeholder="Rationale (required to approve, recorded in audit log)"
       rows="3"
     />
     <div v-if="error" class="text-sm text-red-600">{{ error }}</div>
     <div class="flex gap-2">
-      <button class="rounded bg-bond-600 px-3 py-1 text-white text-sm hover:bg-bond-700 disabled:opacity-40"
+      <button class="rounded-sm bg-bond-600 px-3 py-1 text-white text-sm hover:bg-bond-700 disabled:opacity-40"
               :disabled="busy" @click="act('approve')">
         Approve
       </button>
-      <button class="rounded border border-slate-300 px-3 py-1 text-sm hover:bg-slate-100 disabled:opacity-40"
+      <button class="rounded-sm border border-slate-300 px-3 py-1 text-sm hover:bg-slate-100 disabled:opacity-40"
               :disabled="busy" @click="act('reject')">
         Reject
       </button>

@@ -7,7 +7,7 @@ const tenant = useTenantStore();
 <template>
   <select
     v-model="tenant.activeTenantId"
-    class="rounded border border-slate-300 bg-white px-2 py-1 text-sm"
+    class="rounded-sm border border-slate-300 bg-white px-2 py-1 text-sm"
     @change="tenant.setActiveTenant(tenant.activeTenantId)"
     title="Active tenant — every request adds X-Tenant-Id"
   >

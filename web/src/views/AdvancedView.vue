@@ -28,7 +28,7 @@ function shortTs(ts: string | null | undefined): string {
   <div class="grid grid-cols-1 2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6">
     <section>
       <h2 class="text-sm font-semibold mb-2">Audit feed</h2>
-      <div class="max-h-[60vh] overflow-y-auto rounded border border-slate-200 bg-white">
+      <div class="max-h-[60vh] overflow-y-auto rounded-sm border border-slate-200 bg-white">
         <table class="w-full text-xs">
           <thead><tr class="bg-slate-50 text-left text-slate-500"><th class="p-2">Time</th><th class="p-2">Actor</th><th class="p-2">Tool</th><th class="p-2">Event</th><th class="p-2">Rule</th></tr></thead>
           <tbody>
@@ -45,13 +45,13 @@ function shortTs(ts: string | null | undefined): string {
     </section>
     <section>
       <h2 class="text-sm font-semibold mb-2">MCP introspection</h2>
-      <div class="rounded border border-slate-200 bg-white p-3 mb-3">
+      <div class="rounded-sm border border-slate-200 bg-white p-3 mb-3">
         <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Tools ({{ tools.length }})</div>
         <ul class="text-xs space-y-1">
           <li v-for="t in tools" :key="t.name"><span class="font-mono">{{ t.name }}</span> <span class="text-slate-500">{{ t.description }}</span></li>
         </ul>
       </div>
-      <div class="rounded border border-slate-200 bg-white p-3">
+      <div class="rounded-sm border border-slate-200 bg-white p-3">
         <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Resources</div>
         <ul class="text-xs space-y-1">
           <li v-for="r in resources?.resources ?? []" :key="r.uri">
@@ -63,7 +63,7 @@ function shortTs(ts: string | null | undefined): string {
           </li>
         </ul>
       </div>
-      <div class="rounded border border-slate-200 bg-white p-3 mt-3">
+      <div class="rounded-sm border border-slate-200 bg-white p-3 mt-3">
         <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Effective policy</div>
         <pre class="text-xs overflow-x-auto">{{ bf.policy }}</pre>
       </div>

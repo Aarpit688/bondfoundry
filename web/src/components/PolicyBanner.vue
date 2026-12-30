@@ -19,12 +19,12 @@ const effective = computed(() => {
 </script>
 
 <template>
-  <div v-if="effective" class="rounded border border-bond-100 bg-bond-50 px-3 py-2 text-xs">
+  <div v-if="effective" class="rounded-sm border border-bond-100 bg-bond-50 px-3 py-2 text-xs">
     <div class="font-semibold text-bond-700">Active policy</div>
     <div>
       Materiality: <span class="font-mono">${{ effective.materiality }}</span>
       · Rationale required above: <span class="font-mono">${{ effective.rationale }}</span>
-      <span v-if="effective.override" class="ml-2 inline-block rounded bg-bond-100 px-1.5 text-bond-700">portfolio override</span>
+      <span v-if="effective.override" class="ml-2 inline-block rounded-sm bg-bond-100 px-1.5 text-bond-700">portfolio override</span>
     </div>
   </div>
 </template>

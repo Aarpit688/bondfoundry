@@ -25,9 +25,9 @@ onMounted(async () => {
         <span class="text-xs text-slate-400">v0.2</span>
       </div>
       <nav class="flex items-center gap-3 text-sm">
-        <RouterLink to="/" class="rounded px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Workspace</RouterLink>
-        <RouterLink to="/advanced" class="rounded px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Advanced</RouterLink>
-        <RouterLink to="/eval" class="rounded px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Eval</RouterLink>
+        <RouterLink to="/" class="rounded-sm px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Workspace</RouterLink>
+        <RouterLink to="/advanced" class="rounded-sm px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Advanced</RouterLink>
+        <RouterLink to="/eval" class="rounded-sm px-2 py-1 hover:bg-slate-100" active-class="bg-slate-100 text-bond-700">Eval</RouterLink>
       </nav>
       <div class="ml-auto flex items-center gap-3">
         <TenantSwitcher />

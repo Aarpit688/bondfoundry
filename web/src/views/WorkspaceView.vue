@@ -30,15 +30,15 @@ const positions = computed(() => primaryPortfolio.value ? (bf.positions[primaryP
 <template>
   <div class="grid grid-cols-12 gap-4">
     <aside class="col-span-3 space-y-4">
-      <div class="rounded border border-slate-200 bg-white p-3">
+      <div class="rounded-sm border border-slate-200 bg-white p-3">
         <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">KPIs</div>
         <pre class="text-xs overflow-x-auto">{{ bf.status }}</pre>
       </div>
-      <div class="rounded border border-slate-200 bg-white p-3">
+      <div class="rounded-sm border border-slate-200 bg-white p-3">
         <PortfolioPicker v-model="selectedPortfolios" />
       </div>
       <PolicyBanner :portfolio-id="primaryPortfolio" />
-      <div v-if="primaryPortfolio" class="rounded border border-slate-200 bg-white p-3">
+      <div v-if="primaryPortfolio" class="rounded-sm border border-slate-200 bg-white p-3">
         <div class="text-xs uppercase tracking-wide text-slate-500 mb-1">Positions ({{ primaryPortfolio }})</div>
         <div v-if="!positions.length" class="text-xs text-slate-400">none</div>
         <table v-else class="w-full text-xs">
