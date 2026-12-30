@@ -73,6 +73,7 @@ Notable changes to BondFoundry. The format follows
 
 ### Fixed
 
+- The desk QuantLib cross-check prices bonds longer than a year with a flat yield, instead of returning "time is past max curve time" (#10).
 - bondfoundry-notifications decodes the `framework_ref` and `request_payload` JSONB columns, so Slack and Teams messages render without an `AttributeError` (#311).
 - bondfoundry-fix-acceptor rejects a zero, negative or non-finite approval poll interval and a bad port value with a clear error (#290).
 - bondfoundry-eval records a failed or timed-out request as a failed case and still writes the report, instead of aborting the whole run (#315).

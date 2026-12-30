@@ -77,6 +77,21 @@ class TestPricing:
         expected = D(100) / (D("1.04") ** 5)  # USD T+1 settles 2025-06-03, exactly 5y 30/360
         assert D(p["clean_price"]) == pytest.approx(expected, abs=D("0.001"))
 
+    @pytest.mark.parametrize("maturity", [date(2025, 6, 16), date(2033, 11, 15), date(2055, 5, 15)])
+    def test_quantlib_cross_check_prices_a_flat_yield(self, maturity: date) -> None:
+        pytest.importorskip("QuantLib")
+        bond = BondTerms(
+            coupon_pct=D("4.25"), maturity_date=maturity, issue_date=date(2023, 11, 15)
+        )
+        p = analytics.price(
+            bond,
+            MarketInput(flat_yield_pct=D("4.40")),
+            date(2024, 12, 16),
+            quantlib_cross_check=True,
+        )
+        assert "error" not in p["quantlib"]
+        assert D(p["quantlib"]["clean_price"]) == pytest.approx(D(p["clean_price"]), abs=D("0.05"))
+
     def test_yield_from_price_inverts_price(self) -> None:
         p = analytics.price(UST, MarketInput(flat_yield_pct=D("4.65")), VD)
         y = analytics.yield_from_price(UST, D(p["clean_price"]), VD)

@@ -378,7 +378,10 @@ def _quantlib_price(terms: BondTerms, market: MarketInput, valuation_date: date)
             "note": "QuantLib desk cross-check only supports flat or linear zero inputs",
         }
     if market.flat_yield_pct is not None:
-        pts = [(Decimal("1"), market.flat_yield_pct / 100)]
+        # QuantLib does not extrapolate, so the node must lie past the last payment,
+        # which can roll a few days beyond maturity.
+        years_to_maturity = Decimal((terms.maturity_date - valuation_date).days) / Decimal("365.25")
+        pts = [(years_to_maturity + 1, market.flat_yield_pct / 100)]
     else:
         assert market.curve is not None
         pts = [
